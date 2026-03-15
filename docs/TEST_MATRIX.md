@@ -107,6 +107,32 @@ Current status:
 | Marketplace-aware category/specs/pricing | Live verified | Fixed after `EBAY_US` vs `EBAY_FR` mismatch |
 | Offer/inventory -> normalized draft | Partially covered | Live verified through `get-listing-details`, no dedicated server test yet |
 
+## Contract Schema Layer
+
+Backend tool outputs now also have explicit Zod contracts in:
+
+- `/Users/yurygagarin/code/EbayGemini/server/lib/tool-contract-schemas.js`
+
+These schemas are intended to become the handoff contract for future Gemini tool adapters.
+
+Current automated Gemini-readiness suite:
+
+- `/Users/yurygagarin/code/EbayGemini/tests/gemini-readiness-contracts.test.js`
+
+What it validates:
+
+- draft lifecycle outputs
+- media attach/remove/list outputs
+- listings list and details outputs
+- revise/end/delete outputs
+- publish output
+- update/validate draft outputs
+
+Meaning:
+
+- we now test not only “business logic works”
+- we also test “the resulting JSON shape is safe to expose to Gemini tool adapters”
+
 ### 3. Live eBay Integration Matrix
 
 Purpose:
