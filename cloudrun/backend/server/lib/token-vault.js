@@ -7,29 +7,60 @@ class InMemoryTokenVault {
     this.tokens = new Map();
   }
 
-  async save(userKey, tokenPayload) {
-    this.tokens.set(userKey, encryptJson(tokenPayload, this.secret));
+  async initializeSession(userKey, sessionData) {
+    const existing = this.tokens.get(userKey) || {};
+    this.tokens.set(userKey, {
+      ...existing,
+      ...sessionData,
+      updatedAt: sessionData.updatedAt || new Date().toISOString(),
+    });
+  }
+
+  async save(userKey, tokenPayload, sessionData = {}) {
+    const existing = this.tokens.get(userKey) || {};
+    this.tokens.set(userKey, {
+      ...existing,
+      ...sessionData,
+      encryptedPayload: encryptJson(tokenPayload, this.secret),
+      connected: true,
+      hasRefreshToken: typeof tokenPayload.refresh_token === "string",
+      accessTokenExpiresIn: tokenPayload.expires_in || null,
+      scope: tokenPayload.scope || null,
+      obtainedAt: tokenPayload.obtainedAt || new Date().toISOString(),
+      updatedAt: sessionData.updatedAt || new Date().toISOString(),
+      environment: existing.environment || sessionData.environment || null,
+    });
   }
 
   async get(userKey) {
-    const payload = this.tokens.get(userKey);
-    if (!payload) {
+    const record = this.tokens.get(userKey);
+    if (!record?.encryptedPayload) {
       return null;
     }
-    return decryptJson(payload, this.secret);
+    return decryptJson(record.encryptedPayload, this.secret);
+  }
+
+  async disconnect(userKey) {
+    this.tokens.delete(userKey);
   }
 
   async getStatus(userKey) {
-    const token = await this.get(userKey);
-    if (!token) {
-      return { connected: false };
+    const record = this.tokens.get(userKey);
+    if (!record) {
+      return { connected: false, hasSession: false };
     }
     return {
-      connected: true,
-      hasRefreshToken: typeof token.refresh_token === "string",
-      accessTokenExpiresIn: token.expires_in || null,
-      scope: token.scope || null,
-      obtainedAt: token.obtainedAt || null,
+      connected: Boolean(record.connected && record.encryptedPayload),
+      hasSession: true,
+      hasRefreshToken: Boolean(record.hasRefreshToken),
+      accessTokenExpiresIn: record.accessTokenExpiresIn || null,
+      scope: record.scope || null,
+      obtainedAt: record.obtainedAt || null,
+      updatedAt: record.updatedAt || null,
+      createdAt: record.createdAt || null,
+      lastSeenAt: record.lastSeenAt || null,
+      expiresAt: record.expiresAt || null,
+      environment: record.environment || null,
     };
   }
 }
@@ -49,17 +80,31 @@ class FirestoreTokenVault {
     return this.collection.doc(encodeURIComponent(userKey));
   }
 
-  async save(userKey, tokenPayload) {
+  async initializeSession(userKey, sessionData) {
     const storedAt = new Date().toISOString();
     await this.getDoc(userKey).set(
       {
+        connected: false,
+        updatedAt: sessionData.updatedAt || storedAt,
+        ...sessionData,
+      },
+      { merge: true }
+    );
+  }
+
+  async save(userKey, tokenPayload, sessionData = {}) {
+    const storedAt = new Date().toISOString();
+    await this.getDoc(userKey).set(
+      {
+        ...sessionData,
         encryptedPayload: encryptJson(tokenPayload, this.secret),
+        connected: true,
         environment: this.environment,
         hasRefreshToken: typeof tokenPayload.refresh_token === "string",
         accessTokenExpiresIn: tokenPayload.expires_in || null,
         scope: tokenPayload.scope || null,
         obtainedAt: tokenPayload.obtainedAt || storedAt,
-        updatedAt: storedAt,
+        updatedAt: sessionData.updatedAt || storedAt,
       },
       { merge: true }
     );
@@ -80,19 +125,27 @@ class FirestoreTokenVault {
   async getStatus(userKey) {
     const snapshot = await this.getDoc(userKey).get();
     if (!snapshot.exists) {
-      return { connected: false };
+      return { connected: false, hasSession: false };
     }
 
     const data = snapshot.data() || {};
     return {
-      connected: true,
+      connected: Boolean(data.connected && data.encryptedPayload),
+      hasSession: true,
       hasRefreshToken: Boolean(data.hasRefreshToken),
       accessTokenExpiresIn: data.accessTokenExpiresIn || null,
       scope: data.scope || null,
       obtainedAt: data.obtainedAt || null,
       updatedAt: data.updatedAt || null,
+      createdAt: data.createdAt || null,
+      lastSeenAt: data.lastSeenAt || null,
+      expiresAt: data.expiresAt || null,
       environment: data.environment || this.environment,
     };
+  }
+
+  async disconnect(userKey) {
+    await this.getDoc(userKey).delete();
   }
 }
 

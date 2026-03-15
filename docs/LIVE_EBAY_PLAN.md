@@ -122,6 +122,9 @@ Completed:
 - Backend now issues Gemini Live ephemeral tokens server-side
 - Frontend no longer uses a long-lived Gemini API key in the client bundle
 - Backend is configured to persist encrypted seller tokens in Firestore on Cloud Run
+- Backend auth is now bound to a browser session instead of a global shared seller state
+- Frontend now shows a branded `Connect eBay` gate until the current browser session is authorized
+- Backend exposes a disconnect endpoint so the current browser session can be revoked cleanly
 - Frontend demo graph flow removed and replaced with eBay listing workspace scaffolding
 - Live model configuration aligned to the eBay assistant direction
 
@@ -135,29 +138,26 @@ Confirmed backend endpoints:
 - `/api/health`
 - `/api/oauth/ebay/status`
 - `/api/gemini/session`
+- `/api/oauth/ebay/disconnect`
 - `/auth/ebay/start`
 - `/auth/ebay/callback`
 - `/oauth/ebay/callback`
 - `/privacy`
 - `/terms`
 
-Operational note:
-
-- Because the earlier backend revision stored eBay tokens only in memory, moving to Firestore requires a one-time reauthorization so the current backend revision can persist the seller refresh token durably.
-
 ## Immediate Next Steps
 
-1. Reconnect eBay once against the Firestore-backed backend revision.
-2. Add a server-side eBay connectivity test endpoint that can refresh and use the stored seller token.
-3. Verify the full end-to-end flow:
-   - eBay OAuth reconnect
+1. Add a server-side eBay connectivity test endpoint that can refresh and use the stored seller token.
+2. Verify the full end-to-end flow:
+   - clean browser shows auth gate
+   - eBay OAuth binds to only that browser session
    - backend Gemini ephemeral token issuance
    - frontend live session bootstrap
-4. Implement the first read-only eBay tool:
+3. Implement the first read-only eBay tool:
    - `suggest_ebay_category` or `estimate_market_price`
-5. Add canonical `ListingDraft` persistence and `update_listing_draft`.
-6. Add `validate_listing_draft`.
-7. Add publish confirmation flow and `publish_listing`.
+4. Add canonical `ListingDraft` persistence and `update_listing_draft`.
+5. Add `validate_listing_draft`.
+6. Add publish confirmation flow and `publish_listing`.
 
 ## Auth Model Decision
 

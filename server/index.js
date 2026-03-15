@@ -10,6 +10,7 @@ const {
   emptyListingDraft,
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
+const { createSessionManager } = require("./lib/session");
 const { createTokenVault } = require("./lib/token-vault");
 const {
   renderAuthResult,
@@ -20,6 +21,7 @@ const {
 
 const config = getConfig();
 const app = express();
+const sessionManager = createSessionManager(config);
 const ebayAuthToken = new EbayAuthToken({
   clientId: config.ebay.clientId,
   clientSecret: config.ebay.clientSecret,
@@ -30,7 +32,6 @@ const geminiServerClient = new GoogleGenAI({
   apiVersion: config.gemini.apiVersion,
 });
 const tokenVault = createTokenVault(config);
-const DEFAULT_USER_KEY = "default";
 
 app.use(express.json());
 
@@ -38,11 +39,68 @@ app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", config.frontendOrigin);
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Vary", "Origin");
   if (req.method === "OPTIONS") {
     return res.sendStatus(204);
   }
   return next();
 });
+
+function getSessionId(req) {
+  return sessionManager.readSessionId(req);
+}
+
+async function ensureSession(req, res, preferredSessionId = null) {
+  let sessionId = getSessionId(req);
+
+  if (!sessionId) {
+    sessionId = preferredSessionId || sessionManager.createSessionId();
+  }
+
+  const existingStatus = await tokenVault.getStatus(sessionId);
+  const isNewSession = !existingStatus.hasSession;
+
+  await tokenVault.initializeSession(
+    sessionId,
+    sessionManager.buildSessionTimestamps(isNewSession)
+  );
+  sessionManager.writeSessionCookie(res, sessionId);
+
+  return sessionId;
+}
+
+function buildDisconnectedStatus(hasSession = false) {
+  return {
+    connected: false,
+    hasSession,
+  };
+}
+
+async function getSessionStatus(req, res, options = {}) {
+  const sessionId = getSessionId(req);
+  if (!sessionId) {
+    return {
+      sessionId: null,
+      status: buildDisconnectedStatus(false),
+    };
+  }
+
+  const status = await tokenVault.getStatus(sessionId);
+
+  if (options.refreshCookie) {
+    await tokenVault.initializeSession(
+      sessionId,
+      sessionManager.buildSessionTimestamps(!status.hasSession)
+    );
+    sessionManager.writeSessionCookie(res, sessionId);
+  }
+
+  return {
+    sessionId,
+    status: options.refreshCookie ? await tokenVault.getStatus(sessionId) : status,
+  };
+}
 
 app.get("/", (_req, res) => {
   res.type("html").send(renderHome(config));
@@ -64,6 +122,7 @@ app.get("/api/health", (_req, res) => {
     callbackUrl: config.callbackUrl,
     storageDriver: config.storage.driver,
     geminiAuthMode: "ephemeral",
+    sessionCookieName: config.session.cookieName,
   });
 });
 
@@ -73,20 +132,36 @@ app.get("/api/listing-draft/template", (_req, res) => {
   });
 });
 
-app.get("/api/oauth/ebay/status", async (_req, res) => {
+app.get("/api/oauth/ebay/status", async (req, res) => {
+  const session = await getSessionStatus(req, res, { refreshCookie: true });
   res.json({
     callbackUrl: config.callbackUrl,
     environment: config.ebay.environment,
     storageDriver: config.storage.driver,
-    tokenStatus: await tokenVault.getStatus(DEFAULT_USER_KEY),
+    session: {
+      hasCookie: Boolean(session.sessionId),
+    },
+    tokenStatus: session.status,
     scopeCount: config.ebay.scopes.length,
   });
 });
 
-app.post("/api/gemini/session", async (_req, res) => {
-  const tokenStatus = await tokenVault.getStatus(DEFAULT_USER_KEY);
+app.post("/api/oauth/ebay/disconnect", async (req, res) => {
+  const sessionId = getSessionId(req);
+  if (sessionId) {
+    await tokenVault.disconnect(sessionId);
+  }
+  sessionManager.clearSessionCookie(res);
+  res.json({
+    ok: true,
+    tokenStatus: buildDisconnectedStatus(false),
+  });
+});
 
-  if (!tokenStatus.connected) {
+app.post("/api/gemini/session", async (req, res) => {
+  const session = await getSessionStatus(req, res, { refreshCookie: true });
+
+  if (!session.sessionId || !session.status.connected) {
     res.status(412).json({
       ok: false,
       code: "EBAY_AUTH_REQUIRED",
@@ -128,13 +203,16 @@ app.post("/api/gemini/session", async (_req, res) => {
   }
 });
 
-app.get("/auth/ebay/start", (req, res) => {
-  const state = createSignedState(config.ebay.tokenEncryptionKey, {
+app.get("/auth/ebay/start", async (req, res) => {
+  const sessionId = await ensureSession(req, res);
+  const state = createSignedState(config.session.secret, {
     iat: Date.now(),
-    returnTo:
+    sessionId,
+    returnTo: sessionManager.sanitizeReturnTo(
       typeof req.query.returnTo === "string"
         ? req.query.returnTo
-        : config.frontendOrigin,
+        : config.frontendOrigin
+    ),
   });
 
   const authUrl = ebayAuthToken.generateUserAuthorizationUrl(
@@ -195,7 +273,7 @@ async function handleEbayCallback(req, res) {
       return;
     }
 
-    const state = verifySignedState(config.ebay.tokenEncryptionKey, query.state);
+    const state = verifySignedState(config.session.secret, query.state);
     const tokenResponse = await ebayAuthToken.exchangeCodeForAccessToken(
       config.ebay.environment,
       query.code
@@ -205,31 +283,13 @@ async function handleEbayCallback(req, res) {
         ? JSON.parse(tokenResponse)
         : tokenResponse;
 
-    await tokenVault.save(DEFAULT_USER_KEY, {
+    await ensureSession(req, res, state.sessionId);
+    await tokenVault.save(state.sessionId, {
       ...tokenPayload,
       obtainedAt: new Date().toISOString(),
-    });
+    }, sessionManager.buildSessionTimestamps(false));
 
-    res
-      .type("html")
-      .send(
-        renderAuthResult({
-          ok: true,
-          title: "eBay authorization connected",
-          message:
-            "Refresh and access tokens were received and stored in the server token vault.",
-          details: JSON.stringify(
-            {
-              returnTo: state.returnTo,
-              scope: tokenPayload.scope || null,
-              hasRefreshToken: typeof tokenPayload.refresh_token === "string",
-              expiresIn: tokenPayload.expires_in || null,
-            },
-            null,
-            2
-          ),
-        })
-      );
+    res.redirect(state.returnTo);
   } catch (error) {
     res
       .status(500)
@@ -258,7 +318,7 @@ if (config.callbackPath !== "/oauth/ebay/callback") {
   app.get("/oauth/ebay/callback", handleEbayCallback);
 }
 
-const server = app.listen(config.port, () => {
+app.listen(config.port, () => {
   console.log(
     JSON.stringify(
       {
@@ -274,8 +334,3 @@ const server = app.listen(config.port, () => {
     )
   );
 });
-
-module.exports = {
-  app,
-  server,
-};

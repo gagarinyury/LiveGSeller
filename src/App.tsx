@@ -20,6 +20,7 @@ import { LiveAPIProvider } from "./contexts/LiveAPIContext";
 import SidePanel from "./components/side-panel/SidePanel";
 import ControlTray from "./components/control-tray/ControlTray";
 import ListingWorkspace from "./components/listing-workspace/ListingWorkspace";
+import AuthGate from "./components/auth-gate/AuthGate";
 import cn from "classnames";
 import { LiveClientOptions } from "./types";
 import { BACKEND_URL, GEMINI_API_VERSION } from "./lib/app-config";
@@ -30,26 +31,70 @@ type GeminiSessionResponse = {
   message?: string;
 };
 
+type AuthStatusResponse = {
+  tokenStatus?: {
+    connected?: boolean;
+  };
+  session?: {
+    hasCookie?: boolean;
+  };
+  message?: string;
+};
+
 function App() {
-  // this video reference is used for displaying the active stream, whether that is the webcam or screen capture
-  // feel free to style as you see fit
   const videoRef = useRef<HTMLVideoElement>(null);
-  // either the screen capture, the video or null, if null we hide it
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [apiOptions, setApiOptions] = useState<LiveClientOptions | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isConnected, setIsConnected] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
-    async function createGeminiSession() {
+    async function bootstrap() {
       try {
+        setAuthError(null);
+
+        const statusResponse = await fetch(`${BACKEND_URL}/api/oauth/ebay/status`, {
+          credentials: "include",
+        });
+        const statusPayload = (await statusResponse.json()) as AuthStatusResponse;
+
+        if (!statusResponse.ok) {
+          throw new Error(
+            statusPayload.message ||
+              `Auth status request failed with status ${statusResponse.status}`
+          );
+        }
+
+        const connected = Boolean(statusPayload.tokenStatus?.connected);
+
+        if (!connected) {
+          if (!cancelled) {
+            setApiOptions(null);
+            setIsConnected(false);
+            setAuthChecked(true);
+          }
+          return;
+        }
+
         const response = await fetch(`${BACKEND_URL}/api/gemini/session`, {
           method: "POST",
+          credentials: "include",
         });
         const payload = (await response.json()) as GeminiSessionResponse;
 
         if (!response.ok || !("token" in payload)) {
+          if (response.status === 412) {
+            if (!cancelled) {
+              setApiOptions(null);
+              setIsConnected(false);
+              setAuthChecked(true);
+            }
+            return;
+          }
           throw new Error(
             payload.message ||
               `Gemini session request failed with status ${response.status}`
@@ -61,38 +106,74 @@ function App() {
             apiKey: payload.token,
             apiVersion: payload.apiVersion || GEMINI_API_VERSION,
           });
+          setIsConnected(true);
+          setAuthChecked(true);
         }
       } catch (error) {
         if (!cancelled) {
           setAuthError(error instanceof Error ? error.message : String(error));
+          setApiOptions(null);
+          setIsConnected(false);
+          setAuthChecked(true);
         }
       }
     }
 
-    createGeminiSession();
+    bootstrap();
 
     return () => {
       cancelled = true;
     };
   }, []);
 
-  if (authError) {
+  async function disconnectEbay() {
+    try {
+      setDisconnecting(true);
+      const response = await fetch(`${BACKEND_URL}/api/oauth/ebay/disconnect`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const payload = (await response.json()) as { message?: string };
+
+      if (!response.ok) {
+        throw new Error(
+          payload.message ||
+            `Disconnect request failed with status ${response.status}`
+        );
+      }
+
+      setApiOptions(null);
+      setIsConnected(false);
+      setAuthError(null);
+      setAuthChecked(true);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setDisconnecting(false);
+    }
+  }
+
+  const connectUrl =
+    typeof window === "undefined"
+      ? `${BACKEND_URL}/auth/ebay/start?returnTo=${encodeURIComponent(BACKEND_URL)}`
+      : `${BACKEND_URL}/auth/ebay/start?returnTo=${encodeURIComponent(
+          window.location.href
+        )}`;
+
+  if (!authChecked) {
     return (
       <div className="App">
         <main>
-          <p>Gemini Live session bootstrap failed.</p>
-          <p>{authError}</p>
+          <p>Checking secure seller session...</p>
         </main>
       </div>
     );
   }
 
-  if (!apiOptions) {
+  if (!isConnected || !apiOptions) {
     return (
       <div className="App">
-        <main>
-          <p>Preparing secure Gemini Live session...</p>
-        </main>
+        <AuthGate authError={authError} connectUrl={connectUrl} />
       </div>
     );
   }
@@ -103,6 +184,19 @@ function App() {
         <div className="streaming-console">
           <SidePanel />
           <main>
+            <div className="session-status-bar">
+              <span className="session-status-bar__badge">
+                eBay seller connected
+              </span>
+              <button
+                className="session-status-bar__button"
+                type="button"
+                onClick={disconnectEbay}
+                disabled={disconnecting}
+              >
+                {disconnecting ? "Disconnecting..." : "Disconnect eBay"}
+              </button>
+            </div>
             <div className="main-app-area">
               <ListingWorkspace />
               <video

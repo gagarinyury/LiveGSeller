@@ -13,6 +13,9 @@ const envSchema = z.object({
   BACKEND_PORT: z.coerce.number().int().positive().default(8080),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:3000"),
   PUBLIC_BASE_URL: z.string().url(),
+  APP_SESSION_SECRET: z.string().min(1),
+  APP_SESSION_COOKIE_NAME: z.string().default("ebay_live_session"),
+  APP_SESSION_MAX_AGE_DAYS: z.coerce.number().int().positive().default(30),
   EBAY_CALLBACK_PATH: z.string().default("/auth/ebay/callback"),
   EBAY_CLIENT_ID: z.string().min(1),
   EBAY_CLIENT_SECRET: z.string().min(1),
@@ -60,6 +63,11 @@ function getConfig(env = process.env) {
     publicBaseUrl: parsed.PUBLIC_BASE_URL.replace(/\/$/, ""),
     callbackPath,
     callbackUrl: `${parsed.PUBLIC_BASE_URL.replace(/\/$/, "")}${callbackPath}`,
+    session: {
+      secret: parsed.APP_SESSION_SECRET,
+      cookieName: parsed.APP_SESSION_COOKIE_NAME,
+      maxAgeDays: parsed.APP_SESSION_MAX_AGE_DAYS,
+    },
     ebay: {
       clientId: parsed.EBAY_CLIENT_ID,
       clientSecret: parsed.EBAY_CLIENT_SECRET,

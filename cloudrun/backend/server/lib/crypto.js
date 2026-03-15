@@ -57,9 +57,49 @@ function verifySignedState(secret, state) {
   return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
 }
 
+function signValue(secret, value) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error("Value to sign must be a non-empty string");
+  }
+  const signature = crypto
+    .createHmac("sha256", getAesKey(secret))
+    .update(value)
+    .digest("base64url");
+  return `${value}.${signature}`;
+}
+
+function verifySignedValue(secret, signedValue) {
+  const separatorIndex = signedValue.lastIndexOf(".");
+  if (separatorIndex <= 0) {
+    throw new Error("Malformed signed value");
+  }
+
+  const value = signedValue.slice(0, separatorIndex);
+  const signature = signedValue.slice(separatorIndex + 1);
+  const expected = crypto
+    .createHmac("sha256", getAesKey(secret))
+    .update(value)
+    .digest("base64url");
+
+  if (
+    !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+  ) {
+    throw new Error("Invalid signed value signature");
+  }
+
+  return value;
+}
+
+function randomId(size = 32) {
+  return crypto.randomBytes(size).toString("base64url");
+}
+
 module.exports = {
   createSignedState,
   decryptJson,
   encryptJson,
+  randomId,
+  signValue,
   verifySignedState,
+  verifySignedValue,
 };
