@@ -7,7 +7,7 @@ import {
   Modality,
   Tool,
 } from "@google/genai";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { BACKEND_URL } from "../../lib/app-config";
 import "./listing-workspace.scss";
@@ -159,9 +159,12 @@ function ListingWorkspaceComponent({
   const [listingDetails, setListingDetails] = useState<any | null>(null);
   const [lastToolName, setLastToolName] = useState<string | null>(null);
   const [lastToolResult, setLastToolResult] = useState<any | null>(null);
+  const [mediaActionError, setMediaActionError] = useState<string | null>(null);
+  const [mediaActionBusyIds, setMediaActionBusyIds] = useState<string[]>([]);
   const [pendingConfirmations, setPendingConfirmations] = useState<
     PendingConfirmation[]
   >([]);
+  const handledCapturedAssetIdsRef = useRef<Set<string>>(new Set());
 
   const activePendingConfirmation = pendingConfirmations[0] || null;
   const toolCount = useMemo(() => {
@@ -170,6 +173,16 @@ function ListingWorkspaceComponent({
       .flatMap((tool) => (tool as any).functionDeclarations as FunctionDeclaration[]);
     return declarations.length;
   }, [toolDeclarations]);
+
+  const attachedAssetIds = useMemo(
+    () =>
+      new Set(
+        mediaAssets
+          .filter((asset) => asset?.draftId && asset.draftId === currentDraft?.draftId)
+          .map((asset) => asset.assetId)
+      ),
+    [currentDraft?.draftId, mediaAssets]
+  );
 
   const applyToolResult = useCallback((toolName: string, result: any) => {
     setLastToolName(toolName);
@@ -308,6 +321,21 @@ function ListingWorkspaceComponent({
     []
   );
 
+  const runBackendTool = useCallback(
+    async (
+      toolName: string,
+      args: Record<string, unknown>,
+      confirmationToken?: string
+    ) => {
+      const outcome = await executeToolViaBackend(toolName, args, confirmationToken);
+      if (outcome.kind === "success") {
+        applyToolResult(toolName, outcome.result);
+      }
+      return outcome;
+    },
+    [applyToolResult, executeToolViaBackend]
+  );
+
   const resolveFunctionCall = useCallback(
     async (functionCall: FunctionCall, confirmationToken?: string) => {
       const toolName = typeof functionCall.name === "string" ? functionCall.name : "";
@@ -367,6 +395,61 @@ function ListingWorkspaceComponent({
       return [...byId.values()];
     });
   }, [capturedAssets]);
+
+  useEffect(() => {
+    const draftId = currentDraft?.draftId;
+    if (!draftId || capturedAssets.length === 0) {
+      return;
+    }
+
+    const nextAttachableIds = capturedAssets
+      .map((asset) => asset.assetId)
+      .filter(
+        (assetId) =>
+          !handledCapturedAssetIdsRef.current.has(assetId) &&
+          !attachedAssetIds.has(assetId)
+      );
+
+    if (nextAttachableIds.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    setMediaActionBusyIds((previous) => [
+      ...new Set([...previous, ...nextAttachableIds]),
+    ]);
+
+    void (async () => {
+      const outcome = await runBackendTool("attach_media_to_draft", {
+        draftId,
+        assetIds: nextAttachableIds,
+      });
+
+      if (cancelled) {
+        return;
+      }
+
+      setMediaActionBusyIds((previous) =>
+        previous.filter((assetId) => !nextAttachableIds.includes(assetId))
+      );
+
+      if (outcome.kind === "success") {
+        nextAttachableIds.forEach((assetId) =>
+          handledCapturedAssetIdsRef.current.add(assetId)
+        );
+        setMediaActionError(null);
+        return;
+      }
+
+      if (outcome.kind === "error") {
+        setMediaActionError(outcome.error.message);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attachedAssetIds, capturedAssets, currentDraft?.draftId, runBackendTool]);
 
   useEffect(() => {
     let cancelled = false;
@@ -487,6 +570,32 @@ function ListingWorkspaceComponent({
     setPendingConfirmations((previous) => previous.slice(1));
   }, [activePendingConfirmation, client]);
 
+  const handleDetachAsset = useCallback(
+    async (assetId: string) => {
+      if (!currentDraft?.draftId) {
+        return;
+      }
+
+      setMediaActionBusyIds((previous) => [...new Set([...previous, assetId])]);
+      const outcome = await runBackendTool("remove_media_from_draft", {
+        draftId: currentDraft.draftId,
+        assetIds: [assetId],
+      });
+      setMediaActionBusyIds((previous) =>
+        previous.filter((value) => value !== assetId)
+      );
+
+      if (outcome.kind === "error") {
+        setMediaActionError(outcome.error.message);
+        return;
+      }
+
+      handledCapturedAssetIdsRef.current.add(assetId);
+      setMediaActionError(null);
+    },
+    [currentDraft?.draftId, runBackendTool]
+  );
+
   return (
     <section className="listing-workspace">
       <div className="listing-workspace__hero">
@@ -600,18 +709,65 @@ function ListingWorkspaceComponent({
         <article className="listing-card">
           <h2>Attached Media</h2>
           {mediaAssets.length > 0 ? (
-            <ul>
-              {mediaAssets.slice(0, 5).map((asset) => (
-                <li key={asset.assetId}>
-                  {asset.originalFileName || asset.assetName}
-                </li>
-              ))}
-            </ul>
+            <div className="listing-workspace__media-grid">
+              {mediaAssets.slice(0, 8).map((asset) => {
+                const isAttached =
+                  !!currentDraft?.draftId &&
+                  (asset.draftId === currentDraft.draftId ||
+                    attachedAssetIds.has(asset.assetId));
+                const isBusy = mediaActionBusyIds.includes(asset.assetId);
+
+                return (
+                  <article
+                    key={asset.assetId}
+                    className="listing-workspace__media-item"
+                  >
+                    <img
+                      src={asset.url}
+                      alt={asset.originalFileName || asset.assetName}
+                    />
+                    <div className="listing-workspace__media-meta">
+                      <p>{asset.originalFileName || asset.assetName}</p>
+                      <span
+                        className={
+                          isAttached
+                            ? "listing-workspace__media-badge is-attached"
+                            : "listing-workspace__media-badge"
+                        }
+                      >
+                        {isAttached ? "Attached" : "Staged"}
+                      </span>
+                    </div>
+                    {isAttached ? (
+                      <button
+                        type="button"
+                        className="listing-workspace__media-action"
+                        disabled={isBusy}
+                        onClick={() => void handleDetachAsset(asset.assetId)}
+                      >
+                        {isBusy ? "Removing..." : "Detach"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="listing-workspace__media-action"
+                        disabled
+                      >
+                        {currentDraft?.draftId ? "Pending attach" : "Create draft first"}
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           ) : (
             <p className="listing-workspace__muted">
               Use the camera button below to capture listing photos.
             </p>
           )}
+          {mediaActionError ? (
+            <p className="listing-workspace__media-error">{mediaActionError}</p>
+          ) : null}
         </article>
 
         <article className="listing-card listing-card--wide">
