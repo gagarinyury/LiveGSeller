@@ -6,7 +6,8 @@ const { listingDraftSchema } = require("../../lib/listing-draft-schema");
 const OFFER_CREATE_RETRY_DELAYS_MS = [0, 600, 1600];
 
 const publishListingInputSchema = z.object({
-  draft: listingDraftSchema,
+  draftId: z.string().trim().min(1).optional(),
+  draft: listingDraftSchema.optional(),
   confirmed: z.boolean().default(false),
 });
 
@@ -149,6 +150,7 @@ async function recreateUnpublishedOffer(
 
 function createPublishListingService({
   onboardingService,
+  listingDraftStore,
   validateListingDraftService,
   resolveSellerSetupService,
   mapListingDraftToEbayService,
@@ -176,8 +178,33 @@ function createPublishListingService({
     }
 
     await onboardingService.requireDefaults(sessionId);
+    let linkedDraftRecord = null;
+    let sourceDraft = input.draft;
+    if (input.draftId) {
+      linkedDraftRecord = await listingDraftStore.getById(input.draftId);
+      if (!linkedDraftRecord || linkedDraftRecord.sellerKey !== context.sellerKey) {
+        throw new AppError({
+          status: 404,
+          code: "LISTING_DRAFT_NOT_FOUND",
+          message: "Listing draft not found for publish.",
+          details: {
+            draftId: input.draftId,
+          },
+        });
+      }
+      sourceDraft = linkedDraftRecord.draft;
+    }
+
+    if (!sourceDraft) {
+      throw new AppError({
+        status: 400,
+        code: "LISTING_DRAFT_REQUIRED",
+        message: "publish_listing requires draftId or draft.",
+      });
+    }
+
     const validation = await validateListingDraftService.validate({
-      draft: input.draft,
+      draft: sourceDraft,
       requiredAspects: [],
     });
 
@@ -195,6 +222,7 @@ function createPublishListingService({
       mapListingDraftToEbayService.map({
         draft: validation.draft,
         sellerSetup,
+        existingSku: linkedDraftRecord?.sku || undefined,
       });
     const accessToken = await ebayAuthGateway.getSellerAccessToken(sessionId);
 
@@ -316,12 +344,39 @@ function createPublishListingService({
           contentLanguage: sellerSetup.contentLanguage,
         }
       );
+      const listingId = normalizePublishedListingId(publishResponse);
+
+      if (linkedDraftRecord) {
+        await listingDraftStore.update(
+          linkedDraftRecord.draftId,
+          context.sellerKey,
+          () => ({
+            draft: {
+              ...validation.draft,
+              status: "published",
+            },
+            status: "published",
+            validation: {
+              valid: validation.valid,
+              recommendedStatus: validation.recommendedStatus,
+              missingFields: validation.missingFields,
+              missingAspectNames: validation.missingAspectNames,
+              warnings: validation.warnings,
+            },
+            sku,
+            offerId: createdOffer.offerId,
+            listingId,
+            publishedAt: new Date().toISOString(),
+          })
+        );
+      }
 
       return {
+        draftId: linkedDraftRecord?.draftId || input.draftId || null,
         sku,
         offerId: createdOffer.offerId,
         offerStatus: createdOffer.status,
-        listingId: normalizePublishedListingId(publishResponse),
+        listingId,
         published: true,
         inventoryItemPayload,
         offerPayload,

@@ -9,6 +9,12 @@ const { createEbayAuthGateway } = require("./ebay/auth");
 const { createEbayClient } = require("./ebay/client");
 const { createConnectivityService } = require("./ebay/services/connectivity");
 const {
+  createGetUserListingsService,
+} = require("./ebay/services/get-user-listings");
+const {
+  createGetListingDetailsService,
+} = require("./ebay/services/get-listing-details");
+const {
   createEstimateMarketPriceService,
 } = require("./ebay/services/estimate-market-price");
 const {
@@ -27,8 +33,26 @@ const {
   createPublishListingService,
 } = require("./ebay/services/publish-listing");
 const {
+  createReviseListingService,
+} = require("./ebay/services/revise-listing");
+const {
+  createEndListingService,
+} = require("./ebay/services/end-listing");
+const {
+  createDeleteUnpublishedOfferService,
+} = require("./ebay/services/delete-unpublished-offer");
+const {
   createResolveSellerSetupService,
 } = require("./ebay/services/resolve-seller-setup");
+const {
+  createListingResolutionService,
+} = require("./ebay/services/listing-resolution");
+const {
+  createListingDraftLifecycleService,
+} = require("./ebay/services/listing-draft-lifecycle");
+const {
+  createMediaAssetsService,
+} = require("./ebay/services/media-assets");
 const {
   createMapListingDraftToEbayService,
 } = require("./ebay/services/map-listing-draft-to-ebay");
@@ -42,7 +66,9 @@ const {
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
 const { createMediaStorage } = require("./lib/media-storage");
+const { createMediaAssetStore } = require("./lib/media-asset-store");
 const { createOnboardingStore } = require("./lib/onboarding-store");
+const { createListingDraftStore } = require("./lib/listing-draft-store");
 const { createMediaRouter } = require("./routes/media");
 const { createOnboardingRouter } = require("./routes/onboarding");
 const { createToolsRouter } = require("./routes/tools");
@@ -69,8 +95,10 @@ const geminiServerClient = new GoogleGenAI({
   apiVersion: config.gemini.apiVersion,
 });
 const mediaStorage = createMediaStorage(config);
+const mediaAssetStore = createMediaAssetStore(config);
 const tokenVault = createTokenVault(config);
 const onboardingStore = createOnboardingStore(config);
+const listingDraftStore = createListingDraftStore(config);
 const ebayAuthGateway = createEbayAuthGateway(config, tokenVault);
 const ebayClient = createEbayClient(config);
 const sellerContextService = createSellerContextService({
@@ -84,24 +112,36 @@ const connectivityService = createConnectivityService({
   ebayClient,
   tokenVault,
 });
+const updateListingDraftService = createUpdateListingDraftService({
+  listingDraftStore,
+});
+const validateListingDraftService = createValidateListingDraftService({
+  listingDraftStore,
+});
+const onboardingService = createOnboardingService({
+  config,
+  onboardingStore,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+});
 const estimateMarketPriceService = createEstimateMarketPriceService({
+  config,
+  onboardingService,
+  sellerContextService,
   ebayAuthGateway,
   ebayClient,
 });
 const suggestEbayCategoryService = createSuggestEbayCategoryService({
   config,
+  onboardingService,
+  sellerContextService,
   ebayAuthGateway,
   ebayClient,
 });
 const requiredItemSpecificsService = createRequiredItemSpecificsService({
-  ebayAuthGateway,
-  ebayClient,
-});
-const updateListingDraftService = createUpdateListingDraftService();
-const validateListingDraftService = createValidateListingDraftService();
-const onboardingService = createOnboardingService({
   config,
-  onboardingStore,
+  onboardingService,
   sellerContextService,
   ebayAuthGateway,
   ebayClient,
@@ -114,13 +154,56 @@ const resolveSellerSetupService = createResolveSellerSetupService({
   ebayAuthGateway,
   ebayClient,
 });
+const getUserListingsService = createGetUserListingsService({
+  config,
+  onboardingService,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+});
+const listingResolutionService = createListingResolutionService({
+  config,
+  onboardingService,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+});
+const listingDraftLifecycleService = createListingDraftLifecycleService({
+  listingDraftStore,
+});
+const mediaAssetsService = createMediaAssetsService({
+  mediaAssetStore,
+  listingDraftStore,
+});
+const getListingDetailsService = createGetListingDetailsService({
+  resolveSellerSetupService,
+  listingResolutionService,
+});
 const mapListingDraftToEbayService = createMapListingDraftToEbayService(config);
 const publishListingService = createPublishListingService({
   onboardingService,
+  listingDraftStore,
   validateListingDraftService,
   resolveSellerSetupService,
   mapListingDraftToEbayService,
   ebayAuthGateway,
+  ebayClient,
+});
+const reviseListingService = createReviseListingService({
+  listingDraftStore,
+  validateListingDraftService,
+  resolveSellerSetupService,
+  listingResolutionService,
+  mapListingDraftToEbayService,
+  ebayClient,
+});
+const endListingService = createEndListingService({
+  listingResolutionService,
+  ebayClient,
+});
+const deleteUnpublishedOfferService = createDeleteUnpublishedOfferService({
+  listingDraftStore,
+  listingResolutionService,
   ebayClient,
 });
 
@@ -252,6 +335,8 @@ app.use(
   createMediaRouter({
     config,
     mediaStorage,
+    mediaAssetStore,
+    sellerContextService,
     requireConnectedSession,
   })
 );
@@ -268,7 +353,15 @@ app.use(
 app.use(
   "/api/tools",
   createToolsRouter({
+    sellerContextService,
     connectivityService,
+    listingDraftLifecycleService,
+    mediaAssetsService,
+    getUserListingsService,
+    getListingDetailsService,
+    reviseListingService,
+    endListingService,
+    deleteUnpublishedOfferService,
     estimateMarketPriceService,
     suggestEbayCategoryService,
     requiredItemSpecificsService,

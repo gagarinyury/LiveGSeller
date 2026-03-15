@@ -1,7 +1,7 @@
 const { z } = require("zod");
 
 const itemSpecificValueSchema = z.union([z.string(), z.number(), z.boolean()]);
-const draftStatusSchema = z.enum(["draft", "ready", "published"]);
+const draftStatusSchema = z.enum(["draft", "ready", "published", "archived"]);
 
 const listingDraftSchema = z.object({
   itemType: z.string().nullable(),

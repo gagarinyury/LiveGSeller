@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { getMarketplaceContext } = require("./normalized-listing");
 
 const getRequiredItemSpecificsInputSchema = z.object({
   categoryId: z.string().trim().min(1).max(32),
@@ -37,16 +38,34 @@ function normalizeAspect(aspect) {
 }
 
 function createRequiredItemSpecificsService({
+  config,
+  onboardingService,
+  sellerContextService,
   ebayAuthGateway,
   ebayClient,
 }) {
-  async function getForCategory(rawInput) {
+  async function getForCategory(rawInput, context = {}) {
     const input = getRequiredItemSpecificsInputSchema.parse(rawInput);
     const accessToken = await ebayAuthGateway.getApplicationAccessToken();
+    const safeConfig = config || { ebay: { marketplaceId: null } };
+    const seller = context.sessionId
+      ? await sellerContextService.resolve(context.sessionId)
+      : null;
+    const defaults = context.sessionId
+      ? await onboardingService.getDefaults(context.sessionId)
+      : null;
+    const marketplace = getMarketplaceContext(
+      safeConfig,
+      seller,
+      defaults?.defaults
+    );
     let categoryTreeId = input.categoryTreeId || null;
 
     if (!categoryTreeId) {
-      const tree = await ebayClient.getDefaultCategoryTreeId(accessToken);
+      const tree = await ebayClient.getDefaultCategoryTreeId(
+        accessToken,
+        marketplace.marketplaceId
+      );
       categoryTreeId = tree?.categoryTreeId ? String(tree.categoryTreeId) : null;
     }
 
@@ -58,6 +77,7 @@ function createRequiredItemSpecificsService({
     const allAspects = (response?.aspects || []).map(normalizeAspect);
 
     return {
+      marketplaceId: marketplace.marketplaceId,
       categoryId: input.categoryId,
       categoryTreeId,
       requiredAspects: allAspects.filter((aspect) => aspect.required),

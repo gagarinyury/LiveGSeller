@@ -1,8 +1,10 @@
 const { z } = require("zod");
+const { AppError } = require("../../lib/app-error");
 const { emptyListingDraft, listingDraftSchema } = require("../../lib/listing-draft-schema");
 
 const validateListingDraftInputSchema = z.object({
-  draft: listingDraftSchema,
+  draftId: z.string().trim().min(1).optional(),
+  draft: listingDraftSchema.optional(),
   requiredAspects: z.array(z.string().trim().min(1)).default([]),
 });
 
@@ -10,12 +12,37 @@ function hasNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function createValidateListingDraftService() {
-  async function validate(rawInput) {
+function createValidateListingDraftService({ listingDraftStore } = {}) {
+  async function validate(rawInput, context = {}) {
     const input = validateListingDraftInputSchema.parse(rawInput);
+    let sourceDraft = input.draft;
+
+    if (input.draftId) {
+      if (!listingDraftStore || !context.sellerKey) {
+        throw new AppError({
+          status: 500,
+          code: "DRAFT_STORE_UNAVAILABLE",
+          message:
+            "validate_listing_draft requires seller-bound draft storage when draftId is used.",
+        });
+      }
+      const record = await listingDraftStore.getById(input.draftId);
+      if (!record || record.sellerKey !== context.sellerKey) {
+        throw new AppError({
+          status: 404,
+          code: "LISTING_DRAFT_NOT_FOUND",
+          message: "Listing draft not found for validation.",
+          details: {
+            draftId: input.draftId,
+          },
+        });
+      }
+      sourceDraft = record.draft;
+    }
+
     const draft = listingDraftSchema.parse({
       ...emptyListingDraft,
-      ...input.draft,
+      ...sourceDraft,
     });
 
     const missingFields = [];
@@ -61,7 +88,7 @@ function createValidateListingDraftService() {
     const valid = missingFields.length === 0 && missingAspectNames.length === 0;
     const recommendedStatus = valid ? "ready" : "draft";
 
-    return {
+    const result = {
       valid,
       recommendedStatus,
       missingFields,
@@ -72,6 +99,29 @@ function createValidateListingDraftService() {
         status: draft.status === "published" ? draft.status : recommendedStatus,
       },
     };
+
+    if (input.draftId && listingDraftStore && context.sellerKey) {
+      await listingDraftStore.update(input.draftId, context.sellerKey, (existing) => ({
+        draft: result.draft,
+        validation: {
+          valid,
+          recommendedStatus,
+          missingFields,
+          missingAspectNames,
+          warnings,
+        },
+        status:
+          existing.status === "published"
+            ? existing.status
+            : result.draft.status,
+      }));
+      return {
+        draftId: input.draftId,
+        ...result,
+      };
+    }
+
+    return result;
   }
 
   return {

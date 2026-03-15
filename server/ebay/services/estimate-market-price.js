@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { getMarketplaceContext } = require("./normalized-listing");
 
 const estimateMarketPriceInputSchema = z.object({
   query: z.string().trim().min(2).max(100),
@@ -49,8 +50,14 @@ function computeMedian(sortedValues) {
   return roundMoney(sortedValues[middle]);
 }
 
-function createEstimateMarketPriceService({ ebayAuthGateway, ebayClient }) {
-  async function estimate(rawInput) {
+function createEstimateMarketPriceService({
+  config,
+  onboardingService,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+}) {
+  async function estimate(rawInput, context = {}) {
     const input = estimateMarketPriceInputSchema.parse(rawInput);
     const warnings = [];
     const conditionFilter = toBrowseCondition(input.condition);
@@ -62,11 +69,26 @@ function createEstimateMarketPriceService({ ebayAuthGateway, ebayClient }) {
     }
 
     const accessToken = await ebayAuthGateway.getApplicationAccessToken();
+    const safeConfig = config || { ebay: { marketplaceId: null } };
+    const seller = context.sessionId
+      ? await sellerContextService.resolve(context.sessionId)
+      : null;
+    const defaults = context.sessionId
+      ? await onboardingService.getDefaults(context.sessionId)
+      : null;
+    const marketplace = getMarketplaceContext(
+      safeConfig,
+      seller,
+      defaults?.defaults
+    );
     const search = await ebayClient.searchBrowseListings(accessToken, {
       query: input.query,
       categoryId: input.categoryId,
       conditionFilter,
       limit: input.limit,
+      ...(marketplace.marketplaceId
+        ? { marketplaceId: marketplace.marketplaceId }
+        : {}),
     });
 
     const comparables = (search?.itemSummaries || [])
@@ -113,6 +135,7 @@ function createEstimateMarketPriceService({ ebayAuthGateway, ebayClient }) {
 
     return {
       query: input.query,
+      marketplaceId: marketplace.marketplaceId,
       currency,
       suggestedPrice: medianPrice,
       medianPrice,

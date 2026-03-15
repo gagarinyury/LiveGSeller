@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { getMarketplaceContext } = require("./normalized-listing");
 
 const suggestEbayCategoryInputSchema = z.object({
   query: z.string().trim().min(2).max(120),
@@ -13,11 +14,32 @@ function normalizeAncestors(ancestors) {
     : [];
 }
 
-function createSuggestEbayCategoryService({ config, ebayAuthGateway, ebayClient }) {
-  async function suggest(rawInput) {
+function createSuggestEbayCategoryService({
+  config,
+  onboardingService,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+}) {
+  async function suggest(rawInput, context = {}) {
     const input = suggestEbayCategoryInputSchema.parse(rawInput);
     const accessToken = await ebayAuthGateway.getApplicationAccessToken();
-    const tree = await ebayClient.getDefaultCategoryTreeId(accessToken);
+    const safeConfig = config || { ebay: { marketplaceId: null } };
+    const seller = context.sessionId
+      ? await sellerContextService.resolve(context.sessionId)
+      : null;
+    const defaults = context.sessionId
+      ? await onboardingService.getDefaults(context.sessionId)
+      : null;
+    const marketplace = getMarketplaceContext(
+      safeConfig,
+      seller,
+      defaults?.defaults
+    );
+    const tree = await ebayClient.getDefaultCategoryTreeId(
+      accessToken,
+      marketplace.marketplaceId
+    );
     const treeId = String(tree?.categoryTreeId || "");
     const response = await ebayClient.getCategorySuggestions(accessToken, {
       categoryTreeId: treeId,
@@ -40,7 +62,7 @@ function createSuggestEbayCategoryService({ config, ebayAuthGateway, ebayClient 
 
     return {
       query: input.query,
-      marketplaceId: config.ebay.marketplaceId,
+      marketplaceId: marketplace.marketplaceId,
       categoryTreeId: treeId || null,
       bestSuggestion: suggestions[0] || null,
       suggestions,

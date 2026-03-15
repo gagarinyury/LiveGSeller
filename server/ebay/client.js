@@ -195,18 +195,19 @@ function createEbayClient(config) {
         filter: filters.join(","),
       },
       headers: {
-        "X-EBAY-C-MARKETPLACE-ID": config.ebay.marketplaceId,
+        "X-EBAY-C-MARKETPLACE-ID":
+          input.marketplaceId || config.ebay.marketplaceId,
       },
     });
   }
 
-  async function getDefaultCategoryTreeId(accessToken) {
+  async function getDefaultCategoryTreeId(accessToken, marketplaceId) {
     return request({
       baseUrl: config.ebay.apiBaseUrl,
       path: "/commerce/taxonomy/v1/get_default_category_tree_id",
       accessToken,
       searchParams: {
-        marketplace_id: config.ebay.marketplaceId,
+        marketplace_id: marketplaceId || config.ebay.marketplaceId,
       },
     });
   }
@@ -400,6 +401,36 @@ function createEbayClient(config) {
     });
   }
 
+  async function getInventoryItem(accessToken, sku, options = {}) {
+    return requestWithHttps({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/sell/inventory/v1/inventory_item/${encodeURIComponent(sku)}`,
+      accessToken,
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
+    });
+  }
+
+  async function getInventoryItems(accessToken, input = {}) {
+    return requestWithHttps({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/sell/inventory/v1/inventory_item",
+      accessToken,
+      searchParams: {
+        limit: input.limit || 25,
+        offset: input.offset || 0,
+      },
+      headers: input.contentLanguage
+        ? {
+            "Content-Language": input.contentLanguage,
+          }
+        : undefined,
+    });
+  }
+
   async function getOffers(accessToken, input) {
     return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
@@ -447,6 +478,21 @@ function createEbayClient(config) {
     });
   }
 
+  async function updateOffer(accessToken, offerId, payload, options = {}) {
+    return requestWithHttps({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/sell/inventory/v1/offer/${encodeURIComponent(offerId)}`,
+      accessToken,
+      method: "PUT",
+      body: payload,
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
+    });
+  }
+
   async function deleteOffer(accessToken, offerId, options = {}) {
     return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
@@ -475,6 +521,20 @@ function createEbayClient(config) {
     });
   }
 
+  async function withdrawOffer(accessToken, offerId, options = {}) {
+    return requestWithHttps({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/sell/inventory/v1/offer/${encodeURIComponent(offerId)}/withdraw`,
+      accessToken,
+      method: "POST",
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
+    });
+  }
+
   return {
     createFulfillmentPolicy,
     createInventoryLocation,
@@ -489,6 +549,8 @@ function createEbayClient(config) {
     getFulfillmentPolicies,
     getInventoryLocation,
     getInventoryLocations,
+    getInventoryItem,
+    getInventoryItems,
     getItemAspectsForCategory,
     getOffer,
     getOffers,
@@ -500,6 +562,8 @@ function createEbayClient(config) {
     optInToProgram,
     publishOffer,
     searchBrowseListings,
+    updateOffer,
+    withdrawOffer,
   };
 }
 

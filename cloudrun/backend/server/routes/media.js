@@ -56,13 +56,20 @@ function normalizeUploadError(error) {
   return error;
 }
 
-function createMediaRouter({ config, mediaStorage, requireConnectedSession }) {
+function createMediaRouter({
+  config,
+  mediaStorage,
+  mediaAssetStore,
+  sellerContextService,
+  requireConnectedSession,
+}) {
   const router = express.Router();
   const upload = createMediaUploadMiddleware(config);
 
   router.post("/listing-photos", async (req, res) => {
     try {
-      await requireConnectedSession(req, res);
+      const session = await requireConnectedSession(req, res);
+      const seller = await sellerContextService.resolve(session.sessionId);
       await new Promise((resolve, reject) => {
         upload.array("photos", config.media.maxFiles)(req, res, (error) => {
           if (error) {
@@ -82,7 +89,7 @@ function createMediaRouter({ config, mediaStorage, requireConnectedSession }) {
         });
       }
 
-      const assets = await Promise.all(
+      const storedAssets = await Promise.all(
         files.map((file) =>
           mediaStorage.storeListingPhoto({
             buffer: file.buffer,
@@ -92,10 +99,22 @@ function createMediaRouter({ config, mediaStorage, requireConnectedSession }) {
           })
         )
       );
+      const assets = await Promise.all(
+        storedAssets.map((asset) =>
+          mediaAssetStore.create(seller.sellerKey, asset)
+        )
+      );
 
       res.status(201).json({
         ok: true,
-        assets,
+        assets: assets.map((asset) => ({
+          assetId: asset.assetId,
+          assetName: asset.assetName,
+          contentLength: asset.contentLength,
+          mimeType: asset.mimeType,
+          originalFileName: asset.originalFileName,
+          url: asset.url,
+        })),
       });
     } catch (error) {
       const response = toErrorResponse(error, {

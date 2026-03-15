@@ -171,6 +171,32 @@ Completed:
   - listing id: `127746314850`
   - offer id: `132823543011`
   - sku: `EGL-20260315201839-9C2A9843`
+- Seller-owned durable draft state is now live in Firestore:
+  - `create-listing-draft`
+  - `get-listing-draft`
+  - `list-listing-drafts`
+  - `delete-listing-draft`
+- Seller-owned media asset metadata is now persisted separately from draft payloads:
+  - `list-media-assets`
+  - `attach-media-to-draft`
+  - `remove-media-from-draft`
+- Listing lifecycle management endpoints now work against real eBay offers:
+  - `get-user-listings`
+  - `get-listing-details`
+  - `revise-listing`
+  - `end-listing`
+  - `delete-unpublished-offer`
+- `update_listing_draft`, `validate_listing_draft`, and `publish_listing` are now `draftId`-aware and operate against canonical server-side draft state
+- Marketplace-aware category, specifics, pricing, and publish paths are now aligned to the seller marketplace instead of assuming `EBAY_US`
+- Full operator acceptance coverage now exists as a curl-first lifecycle script:
+  - non-destructive path covers auth, onboarding, category, specifics, pricing, media upload, draft lifecycle, validation, listings, and listing details
+  - destructive path covers revise, withdraw, and delete-unpublished-offer behind explicit flags
+- Live verification now proves the lifecycle surface on production eBay:
+  - `revise-listing` succeeded on an unpublished offer
+  - `delete-unpublished-offer` succeeded on that unpublished offer
+  - `publish-listing` succeeded again on a disposable draft after lowering price below the remaining seller limit
+  - `revise-listing` succeeded on that published offer
+  - `end-listing` successfully withdrew that disposable published offer
 
 Working service URLs:
 
@@ -196,6 +222,18 @@ Confirmed backend endpoints:
 - `/api/tools/update-listing-draft`
 - `/api/tools/validate-listing-draft`
 - `/api/tools/publish-listing`
+- `/api/tools/create-listing-draft`
+- `/api/tools/get-listing-draft`
+- `/api/tools/list-listing-drafts`
+- `/api/tools/delete-listing-draft`
+- `/api/tools/list-media-assets`
+- `/api/tools/attach-media-to-draft`
+- `/api/tools/remove-media-from-draft`
+- `/api/tools/get-user-listings`
+- `/api/tools/get-listing-details`
+- `/api/tools/revise-listing`
+- `/api/tools/end-listing`
+- `/api/tools/delete-unpublished-offer`
 - `/auth/ebay/start`
 - `/auth/ebay/callback`
 - `/oauth/ebay/callback`
@@ -209,22 +247,33 @@ Operator helper:
 
 ## Immediate Next Steps
 
-1. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
-2. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
-3. Wrap the already-tested backend services as Gemini tool adapters:
+1. Wrap the already-tested backend services as Gemini tool adapters with no business logic in the adapter layer:
+   - `create_listing_draft`
+   - `get_listing_draft`
+   - `list_listing_drafts`
+   - `update_listing_draft`
+   - `validate_listing_draft`
    - `suggest_ebay_category`
    - `get_required_item_specifics`
    - `estimate_market_price`
-   - `update_listing_draft`
-   - `validate_listing_draft`
+   - `list_media_assets`
+   - `attach_media_to_draft`
+   - `remove_media_from_draft`
    - `publish_listing`
-4. Verify the full end-to-end flow after each tool step:
-   - clean browser shows auth gate
-   - connected seller without onboarding sees onboarding screen
-   - authorized browser gets Gemini ephemeral auth
-   - backend can call eBay using the session-bound seller token or app token, depending on the endpoint
-   - frontend live session remains stable
-5. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
+   - `get_user_listings`
+   - `get_listing_details`
+   - `revise_listing`
+   - `end_listing`
+   - `delete_unpublished_offer`
+2. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
+3. Add a dedicated listings management UI:
+   - list listings
+   - inspect listing details
+   - revise
+   - withdraw
+   - resume from stored drafts
+4. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
+5. Expand automated tests from curl smoke + server unit tests to targeted service tests for listing resolution, draft persistence, and destructive safeguards.
 
 ## Tool Development Workflow
 

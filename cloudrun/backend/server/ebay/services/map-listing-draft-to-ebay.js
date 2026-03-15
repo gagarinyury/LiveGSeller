@@ -119,7 +119,10 @@ function createMapListingDraftToEbayService(config) {
       }
     }
 
-    const sku = buildSku(draft);
+    const sku =
+      typeof input.existingSku === "string" && input.existingSku.trim().length > 0
+        ? input.existingSku.trim()
+        : buildSku(draft);
     const inventoryItemPayload = {
       availability: {
         shipToLocationAvailability: {

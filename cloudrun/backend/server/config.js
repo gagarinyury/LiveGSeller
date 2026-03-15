@@ -39,6 +39,10 @@ const envSchema = z.object({
   FIRESTORE_ONBOARDING_COLLECTION: z
     .string()
     .default("sellerOnboardingDefaults"),
+  FIRESTORE_LISTING_DRAFT_COLLECTION: z
+    .string()
+    .default("listingDrafts"),
+  FIRESTORE_MEDIA_ASSET_COLLECTION: z.string().default("mediaAssets"),
   MEDIA_STORAGE_DRIVER: z
     .enum(["local", "gcs"])
     .default(DEFAULT_MEDIA_STORAGE_DRIVER),
@@ -108,6 +112,8 @@ function getConfig(env = process.env) {
       databaseId: parsed.FIRESTORE_DATABASE_ID,
       tokenCollection: parsed.FIRESTORE_TOKEN_COLLECTION,
       onboardingCollection: parsed.FIRESTORE_ONBOARDING_COLLECTION,
+      listingDraftCollection: parsed.FIRESTORE_LISTING_DRAFT_COLLECTION,
+      mediaAssetCollection: parsed.FIRESTORE_MEDIA_ASSET_COLLECTION,
     },
     media: {
       driver: parsed.MEDIA_STORAGE_DRIVER,
