@@ -206,6 +206,7 @@ Working service URLs:
 UI and page map:
 
 - `docs/UI_SURFACES.md`
+- `docs/TEST_MATRIX.md`
 
 Confirmed backend endpoints:
 
