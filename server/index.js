@@ -59,6 +59,12 @@ const {
 const {
   createSellerContextService,
 } = require("./ebay/services/seller-context");
+const {
+  createGeminiToolRegistry,
+} = require("./gemini-tools/registry");
+const {
+  createGeminiToolRuntime,
+} = require("./gemini-tools/runtime");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
 const { AppError } = require("./lib/app-error");
 const {
@@ -70,6 +76,7 @@ const { createMediaAssetStore } = require("./lib/media-asset-store");
 const { createOnboardingStore } = require("./lib/onboarding-store");
 const { createListingDraftStore } = require("./lib/listing-draft-store");
 const { createMediaRouter } = require("./routes/media");
+const { createGeminiToolsRouter } = require("./routes/gemini-tools");
 const { createOnboardingRouter } = require("./routes/onboarding");
 const { createToolsRouter } = require("./routes/tools");
 const { createSessionManager } = require("./lib/session");
@@ -205,6 +212,25 @@ const deleteUnpublishedOfferService = createDeleteUnpublishedOfferService({
   listingDraftStore,
   listingResolutionService,
   ebayClient,
+});
+const geminiToolRegistry = createGeminiToolRegistry({
+  deleteUnpublishedOfferService,
+  endListingService,
+  estimateMarketPriceService,
+  getListingDetailsService,
+  getUserListingsService,
+  listingDraftLifecycleService,
+  mediaAssetsService,
+  publishListingService,
+  requiredItemSpecificsService,
+  reviseListingService,
+  suggestEbayCategoryService,
+  updateListingDraftService,
+  validateListingDraftService,
+});
+const geminiToolRuntime = createGeminiToolRuntime({
+  registry: geminiToolRegistry,
+  sessionSecret: config.session.secret,
 });
 
 app.use(express.json());
@@ -368,6 +394,15 @@ app.use(
     updateListingDraftService,
     validateListingDraftService,
     publishListingService,
+    requireConnectedSession,
+  })
+);
+
+app.use(
+  "/api/gemini/tools",
+  createGeminiToolsRouter({
+    geminiToolRuntime,
+    sellerContextService,
     requireConnectedSession,
   })
 );

@@ -4,6 +4,7 @@
   width: min(980px, calc(100vw - 22rem));
   padding: 1.5rem;
   color: var(--Neutral-90);
+  position: relative;
 }
 
 .listing-workspace__hero {
@@ -44,6 +45,73 @@
   gap: 1rem;
 }
 
+.listing-workspace__muted {
+  margin: 0;
+  color: var(--Neutral-70);
+}
+
+.listing-workspace__confirmation {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: rgba(8, 10, 12, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.listing-workspace__confirmation-card {
+  display: grid;
+  gap: 0.9rem;
+  width: min(560px, 100%);
+  padding: 1.4rem;
+  border: 1px solid rgba(108, 183, 255, 0.3);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top right, rgba(31, 148, 255, 0.22), transparent 38%),
+    linear-gradient(180deg, rgba(25, 31, 35, 0.98), rgba(18, 20, 22, 0.98));
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+}
+
+.listing-workspace__confirmation-card h2,
+.listing-workspace__confirmation-card p {
+  margin: 0;
+}
+
+.listing-workspace__confirmation-card pre {
+  margin: 0;
+  overflow: auto;
+  max-height: 240px;
+  padding: 0.9rem;
+  border-radius: 16px;
+  background: rgba(8, 10, 12, 0.8);
+  color: var(--Neutral-90);
+  font-size: 0.82rem;
+}
+
+.listing-workspace__confirmation-actions {
+  display: flex;
+  gap: 0.8rem;
+  justify-content: flex-end;
+}
+
+.listing-workspace__confirmation-actions button {
+  min-width: 92px;
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.listing-workspace__confirmation-actions button:last-child {
+  border-color: rgba(108, 183, 255, 0.38);
+  background: linear-gradient(135deg, rgba(31, 148, 255, 0.38), rgba(0, 204, 153, 0.18));
+}
+
 .listing-card {
   display: grid;
   gap: 0.85rem;
@@ -65,6 +133,10 @@
   color: var(--Neutral-80);
 }
 
+.listing-card p {
+  margin: 0;
+}
+
 .listing-card li + li {
   margin-top: 0.5rem;
 }
@@ -83,6 +155,10 @@
   grid-column: span 2;
 }
 
+.listing-card--wide {
+  grid-column: span 2;
+}
+
 @media (max-width: 1100px) {
   .listing-workspace {
     width: min(100%, calc(100vw - 2rem));
@@ -96,6 +172,10 @@
   }
 
   .listing-card--json {
+    grid-column: span 1;
+  }
+
+  .listing-card--wide {
     grid-column: span 1;
   }
 }

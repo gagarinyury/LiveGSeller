@@ -127,11 +127,13 @@ export default function SettingsDialog() {
                 <div className="fd-row" key={`function-${fdKey}`}>
                   <span className="fd-row-name">{fd.name}</span>
                   <span className="fd-row-args">
-                    {Object.keys(fd.parameters?.properties || {}).map(
-                      (item, k) => (
-                        <span key={k}>{item}</span>
-                      )
-                    )}
+                    {Object.keys(
+                      ((fd.parametersJsonSchema as any)?.properties ||
+                        (fd.parameters as any)?.properties ||
+                        {}) as Record<string, unknown>
+                    ).map((item, k) => (
+                      <span key={k}>{item}</span>
+                    ))}
                   </span>
                   <input
                     key={`fd-${fd.description}`}

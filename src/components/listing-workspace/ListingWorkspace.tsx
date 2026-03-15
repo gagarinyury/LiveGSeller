@@ -1,89 +1,617 @@
-import { Modality } from "@google/genai";
-import { memo, useEffect } from "react";
+import {
+  FunctionCall,
+  FunctionDeclaration,
+  LiveClientToolResponse,
+  LiveServerToolCall,
+  LiveServerToolCallCancellation,
+  Modality,
+  Tool,
+} from "@google/genai";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
+import { BACKEND_URL } from "../../lib/app-config";
 import "./listing-workspace.scss";
 
-const draftShape = `{
-  "itemType": null,
-  "title": "",
-  "condition": null,
-  "price": null,
-  "quantity": 1,
-  "categoryId": null,
-  "itemSpecifics": {},
-  "photos": [],
-  "description": "",
-  "shipping": {},
-  "status": "draft"
-}`;
+type GeminiToolsPayload = {
+  ok?: boolean;
+  tools?: Tool[];
+  destructiveToolNames?: string[];
+  message?: string;
+};
+
+type GeminiToolExecutionSuccess = {
+  ok: true;
+  toolName: string;
+  result: any;
+};
+
+type GeminiToolExecutionError = {
+  ok: false;
+  code: string;
+  message: string;
+  details?: any;
+};
+
+type PendingConfirmation = {
+  functionCallId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  confirmationToken: string;
+  summary: {
+    title?: string;
+    summary?: string;
+    args?: Record<string, unknown>;
+  } | null;
+};
+
+type WorkspaceDraft = {
+  draftId?: string | null;
+  title?: string;
+  status?: string;
+  price?: number | null;
+  photos?: string[];
+  itemSpecifics?: Record<string, unknown>;
+};
+
+type WorkspaceValidation = {
+  valid?: boolean;
+  recommendedStatus?: string;
+  missingFields?: string[];
+  missingAspectNames?: string[];
+  warnings?: string[];
+};
+
+type ListingItem = {
+  offerId: string;
+  listingId?: string | null;
+  title: string;
+  status?: string | null;
+  price?: string | null;
+  currency?: string | null;
+};
+
+type ToolResponseOutcome =
+  | { kind: "success"; result: any }
+  | {
+      kind: "confirmation_required";
+      confirmationToken: string;
+      summary: PendingConfirmation["summary"];
+    }
+  | { kind: "error"; error: GeminiToolExecutionError };
+
+const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools are connected. Use them to create and manage drafts, media, validation, pricing, and listings. Backend validation is authoritative. For publish_listing, revise_listing, end_listing, and delete_unpublished_offer, explain the action and wait for explicit on-screen confirmation before assuming the action completed. Ask concise follow-up questions one at a time.`;
+
+function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+
+  if (result.draft && typeof result.draft === "object") {
+    return {
+      draftId: typeof result.draftId === "string" ? result.draftId : null,
+      title: result.draft.title,
+      status: result.status || result.draft.status,
+      price: result.draft.price,
+      photos: Array.isArray(result.draft.photos) ? result.draft.photos : [],
+      itemSpecifics:
+        result.draft.itemSpecifics && typeof result.draft.itemSpecifics === "object"
+          ? result.draft.itemSpecifics
+          : {},
+    };
+  }
+
+  return null;
+}
+
+function pickValidation(result: any): WorkspaceValidation | null {
+  if (!result || typeof result !== "object" || typeof result.valid !== "boolean") {
+    return null;
+  }
+
+  return {
+    valid: result.valid,
+    recommendedStatus: result.recommendedStatus,
+    missingFields: Array.isArray(result.missingFields) ? result.missingFields : [],
+    missingAspectNames: Array.isArray(result.missingAspectNames)
+      ? result.missingAspectNames
+      : [],
+    warnings: Array.isArray(result.warnings) ? result.warnings : [],
+  };
+}
+
+function formatToolLabel(toolName: string) {
+  return toolName.replaceAll("_", " ");
+}
+
+function buildFunctionResponse(
+  functionCall: FunctionCall,
+  response: Record<string, unknown>
+): LiveClientToolResponse {
+  return {
+    functionResponses: [
+      {
+        id: functionCall.id,
+        name: functionCall.name,
+        response,
+      },
+    ],
+  };
+}
 
 function ListingWorkspaceComponent() {
-  const { setConfig } = useLiveAPIContext();
+  const { client, setConfig } = useLiveAPIContext();
+  const [toolDeclarations, setToolDeclarations] = useState<Tool[]>([]);
+  const [declarationsLoaded, setDeclarationsLoaded] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [currentDraft, setCurrentDraft] = useState<WorkspaceDraft | null>(null);
+  const [validationState, setValidationState] = useState<WorkspaceValidation | null>(
+    null
+  );
+  const [mediaAssets, setMediaAssets] = useState<any[]>([]);
+  const [sellerListings, setSellerListings] = useState<ListingItem[]>([]);
+  const [listingDetails, setListingDetails] = useState<any | null>(null);
+  const [lastToolName, setLastToolName] = useState<string | null>(null);
+  const [lastToolResult, setLastToolResult] = useState<any | null>(null);
+  const [pendingConfirmations, setPendingConfirmations] = useState<
+    PendingConfirmation[]
+  >([]);
+
+  const activePendingConfirmation = pendingConfirmations[0] || null;
+  const toolCount = useMemo(() => {
+    const declarations = toolDeclarations
+      .filter((tool) => Array.isArray((tool as any).functionDeclarations))
+      .flatMap((tool) => (tool as any).functionDeclarations as FunctionDeclaration[]);
+    return declarations.length;
+  }, [toolDeclarations]);
+
+  const applyToolResult = useCallback((toolName: string, result: any) => {
+    setLastToolName(toolName);
+    setLastToolResult(result);
+
+    const nextDraft = pickSummaryFromDraft(result);
+    if (nextDraft) {
+      setCurrentDraft(nextDraft);
+    }
+
+    const nextValidation = pickValidation(result);
+    if (nextValidation) {
+      setValidationState(nextValidation);
+    }
+
+    if (toolName === "list_media_assets" && Array.isArray(result?.items)) {
+      setMediaAssets(result.items);
+    }
+
+    if (toolName === "attach_media_to_draft") {
+      setMediaAssets((previous) => {
+        const attached = Array.isArray(result?.attachedAssets)
+          ? result.attachedAssets
+          : [];
+        const byId = new Map(previous.map((item) => [item.assetId, item]));
+        for (const item of attached) {
+          byId.set(item.assetId, item);
+        }
+        return [...byId.values()];
+      });
+      setCurrentDraft((previous) =>
+        previous
+          ? {
+              ...previous,
+              draftId: result?.draftId || previous.draftId,
+              photos: Array.isArray(result?.photos) ? result.photos : previous.photos,
+            }
+          : previous
+      );
+    }
+
+    if (toolName === "remove_media_from_draft") {
+      const removedIds = Array.isArray(result?.removedAssetIds)
+        ? result.removedAssetIds
+        : [];
+      setMediaAssets((previous) =>
+        previous.filter((asset) => !removedIds.includes(asset.assetId))
+      );
+      setCurrentDraft((previous) =>
+        previous
+          ? {
+              ...previous,
+              draftId: result?.draftId || previous.draftId,
+              photos: Array.isArray(result?.photos) ? result.photos : previous.photos,
+            }
+          : previous
+      );
+    }
+
+    if (toolName === "get_user_listings" && Array.isArray(result?.items)) {
+      setSellerListings(result.items);
+    }
+
+    if (toolName === "get_listing_details" && result?.offerId) {
+      setListingDetails(result);
+    }
+
+    if (toolName === "publish_listing" && result?.offerId) {
+      setListingDetails(result);
+    }
+  }, []);
+
+  const executeToolViaBackend = useCallback(
+    async (
+      toolName: string,
+      args: Record<string, unknown>,
+      confirmationToken?: string
+    ): Promise<ToolResponseOutcome> => {
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/gemini/tools/execute`, {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            toolName,
+            args,
+            ...(confirmationToken ? { confirmationToken } : {}),
+          }),
+        });
+        const payload =
+          (await response.json()) as GeminiToolExecutionSuccess | GeminiToolExecutionError;
+
+        if (response.ok && payload.ok) {
+          return {
+            kind: "success",
+            result: payload.result,
+          };
+        }
+
+        const errorPayload = payload as GeminiToolExecutionError;
+
+        if (
+          response.status === 409 &&
+          errorPayload.code === "CONFIRMATION_REQUIRED" &&
+          errorPayload.details?.confirmationToken
+        ) {
+          return {
+            kind: "confirmation_required",
+            confirmationToken: errorPayload.details.confirmationToken,
+            summary: errorPayload.details.confirmationSummary || null,
+          };
+        }
+
+        return {
+          kind: "error",
+          error: {
+            ok: false,
+            code: errorPayload.code || "GEMINI_TOOL_EXECUTION_FAILED",
+            message: errorPayload.message || "Gemini tool execution failed.",
+            details: errorPayload.details,
+          },
+        };
+      } catch (error) {
+        return {
+          kind: "error",
+          error: {
+            ok: false,
+            code: "NETWORK_ERROR",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        };
+      }
+    },
+    []
+  );
+
+  const resolveFunctionCall = useCallback(
+    async (functionCall: FunctionCall, confirmationToken?: string) => {
+      const toolName = typeof functionCall.name === "string" ? functionCall.name : "";
+      const args =
+        functionCall.args && typeof functionCall.args === "object"
+          ? functionCall.args
+          : {};
+      const outcome = await executeToolViaBackend(
+        toolName,
+        args as Record<string, unknown>,
+        confirmationToken
+      );
+
+      if (outcome.kind === "success") {
+        applyToolResult(toolName, outcome.result);
+        client.sendToolResponse(
+          buildFunctionResponse(functionCall, {
+            output: outcome.result,
+          })
+        );
+        return;
+      }
+
+      if (outcome.kind === "confirmation_required") {
+        setPendingConfirmations((previous) => [
+          ...previous,
+          {
+            functionCallId: functionCall.id || `${toolName}-${Date.now()}`,
+            toolName,
+            args: args as Record<string, unknown>,
+            confirmationToken: outcome.confirmationToken,
+            summary: outcome.summary,
+          },
+        ]);
+        return;
+      }
+
+      client.sendToolResponse(
+        buildFunctionResponse(functionCall, {
+          error: outcome.error,
+        })
+      );
+    },
+    [applyToolResult, client, executeToolViaBackend]
+  );
 
   useEffect(() => {
-    setConfig({
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
-      },
-      systemInstruction: {
-        parts: [
-          {
-            text: "You are a live eBay listing assistant. Use camera, voice, and text context to help the user identify an item and collect listing details. Ask concise follow-up questions one at a time. Do not pretend to publish or validate with eBay yet because backend tools are not connected. When information is uncertain, explicitly ask for confirmation.",
+    let cancelled = false;
+
+    async function loadToolDeclarations() {
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/gemini/tools`, {
+          credentials: "include",
+        });
+        const payload = (await response.json()) as GeminiToolsPayload;
+        if (!response.ok || !Array.isArray(payload.tools)) {
+          throw new Error(
+            payload.message ||
+              `Gemini tools request failed with status ${response.status}`
+          );
+        }
+        if (cancelled) {
+          return;
+        }
+
+        setToolDeclarations(payload.tools);
+        setConfig({
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
           },
-        ],
-      },
-      tools: [{ googleSearch: {} }],
-    });
+          systemInstruction: {
+            parts: [{ text: SYSTEM_INSTRUCTION }],
+          },
+          tools: payload.tools,
+        });
+        setDeclarationsLoaded(true);
+        setWorkspaceError(null);
+      } catch (error) {
+        if (!cancelled) {
+          setWorkspaceError(
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      }
+    }
+
+    loadToolDeclarations();
+
+    return () => {
+      cancelled = true;
+    };
   }, [setConfig]);
+
+  useEffect(() => {
+    const onToolCall = (toolCall: LiveServerToolCall) => {
+      const functionCalls = Array.isArray(toolCall.functionCalls)
+        ? toolCall.functionCalls
+        : [];
+      void (async () => {
+        for (const functionCall of functionCalls) {
+          await resolveFunctionCall(functionCall);
+        }
+      })();
+    };
+
+    const onToolCancellation = (
+      toolCallCancellation: LiveServerToolCallCancellation
+    ) => {
+      const ids = new Set(toolCallCancellation.ids || []);
+      if (ids.size === 0) {
+        return;
+      }
+      setPendingConfirmations((previous) =>
+        previous.filter((item) => !ids.has(item.functionCallId))
+      );
+    };
+
+    client.on("toolcall", onToolCall);
+    client.on("toolcallcancellation", onToolCancellation);
+
+    return () => {
+      client.off("toolcall", onToolCall);
+      client.off("toolcallcancellation", onToolCancellation);
+    };
+  }, [client, resolveFunctionCall]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!activePendingConfirmation) {
+      return;
+    }
+
+    const functionCall: FunctionCall = {
+      id: activePendingConfirmation.functionCallId,
+      name: activePendingConfirmation.toolName,
+      args: activePendingConfirmation.args,
+    };
+    setPendingConfirmations((previous) => previous.slice(1));
+    await resolveFunctionCall(functionCall, activePendingConfirmation.confirmationToken);
+  }, [activePendingConfirmation, resolveFunctionCall]);
+
+  const handleRejectAction = useCallback(() => {
+    if (!activePendingConfirmation) {
+      return;
+    }
+
+    client.sendToolResponse(
+      buildFunctionResponse(
+        {
+          id: activePendingConfirmation.functionCallId,
+          name: activePendingConfirmation.toolName,
+        },
+        {
+          output: {
+            ok: false,
+            cancelled: true,
+            code: "USER_CANCELLED",
+            message: "The user declined this destructive action.",
+          },
+        }
+      )
+    );
+    setPendingConfirmations((previous) => previous.slice(1));
+  }, [activePendingConfirmation, client]);
 
   return (
     <section className="listing-workspace">
       <div className="listing-workspace__hero">
         <p className="listing-workspace__eyebrow">eBay Live Flow</p>
-        <h1>Talk, inspect, draft, confirm.</h1>
+        <h1>Gemini is now wired to real backend tools.</h1>
         <p className="listing-workspace__body">
-          This replaces the Altair demo. The backend now exposes seller setup,
-          taxonomy, pricing, draft update, and validation endpoints. The next
-          step is wiring those backend capabilities into Gemini tools and the
-          visible draft UI.
+          Draft creation, validation, pricing, media, listings, publish, revise,
+          and ending listings all route through the backend. Destructive actions
+          pause here until you confirm them on screen.
         </p>
       </div>
 
+      {activePendingConfirmation ? (
+        <div className="listing-workspace__confirmation" role="dialog" aria-modal="true">
+          <div className="listing-workspace__confirmation-card">
+            <p className="listing-workspace__eyebrow">Confirmation Required</p>
+            <h2>
+              {activePendingConfirmation.summary?.title ||
+                formatToolLabel(activePendingConfirmation.toolName)}
+            </h2>
+            <p>
+              {activePendingConfirmation.summary?.summary ||
+                `Gemini requested ${formatToolLabel(
+                  activePendingConfirmation.toolName
+                )}.`}
+            </p>
+            <pre>
+              {JSON.stringify(
+                activePendingConfirmation.summary?.args ||
+                  activePendingConfirmation.args,
+                null,
+                2
+              )}
+            </pre>
+            <div className="listing-workspace__confirmation-actions">
+              <button type="button" onClick={handleRejectAction}>
+                No
+              </button>
+              <button type="button" onClick={handleConfirmAction}>
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="listing-workspace__grid">
         <article className="listing-card">
-          <h2>Current Objective</h2>
+          <h2>Tool Runtime</h2>
           <ul>
-            <li>Identify the product from camera and voice.</li>
-            <li>Collect the missing listing specifics step by step.</li>
-            <li>Keep a canonical JSON draft visible on screen.</li>
+            <li>{declarationsLoaded ? `${toolCount} Gemini tools loaded.` : "Loading tool declarations..."}</li>
+            <li>
+              {workspaceError
+                ? `Runtime error: ${workspaceError}`
+                : "Backend validation is the source of truth."}
+            </li>
+            <li>
+              {lastToolName
+                ? `Last tool: ${formatToolLabel(lastToolName)}`
+                : "Waiting for the first tool call."}
+            </li>
           </ul>
         </article>
 
         <article className="listing-card">
-          <h2>Backend Tools Next</h2>
-          <ul>
-            <li>`suggest_ebay_category`</li>
-            <li>`get_required_item_specifics`</li>
-            <li>`estimate_market_price`</li>
-            <li>`update_listing_draft`</li>
-            <li>`validate_listing_draft`</li>
-            <li>`publish_listing`</li>
-          </ul>
-        </article>
-
-        <article className="listing-card listing-card--json">
-          <h2>Target Draft Shape</h2>
-          <pre>{draftShape}</pre>
+          <h2>Current Draft</h2>
+          {currentDraft ? (
+            <ul>
+              <li>{currentDraft.title || "Untitled draft"}</li>
+              <li>Status: {currentDraft.status || "draft"}</li>
+              <li>
+                Price:{" "}
+                {currentDraft.price === null || currentDraft.price === undefined
+                  ? "unset"
+                  : currentDraft.price}
+              </li>
+              <li>Photos: {Array.isArray(currentDraft.photos) ? currentDraft.photos.length : 0}</li>
+            </ul>
+          ) : (
+            <p className="listing-workspace__muted">
+              No draft has been loaded yet.
+            </p>
+          )}
         </article>
 
         <article className="listing-card">
-          <h2>Why Zod Lives in Backend</h2>
-          <ul>
-            <li>We own the contract, not the model.</li>
-            <li>Tool arguments must be validated before touching eBay.</li>
-            <li>Publish must be blocked until the draft is schema-valid.</li>
-          </ul>
+          <h2>Validation</h2>
+          {validationState ? (
+            <ul>
+              <li>Valid: {validationState.valid ? "yes" : "no"}</li>
+              <li>
+                Missing fields:{" "}
+                {validationState.missingFields?.length
+                  ? validationState.missingFields.join(", ")
+                  : "none"}
+              </li>
+              <li>
+                Missing specifics:{" "}
+                {validationState.missingAspectNames?.length
+                  ? validationState.missingAspectNames.join(", ")
+                  : "none"}
+              </li>
+            </ul>
+          ) : (
+            <p className="listing-workspace__muted">
+              Validation results will appear after Gemini checks a draft.
+            </p>
+          )}
+        </article>
+
+        <article className="listing-card">
+          <h2>Attached Media</h2>
+          {mediaAssets.length > 0 ? (
+            <ul>
+              {mediaAssets.slice(0, 5).map((asset) => (
+                <li key={asset.assetId}>
+                  {asset.originalFileName || asset.assetName}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="listing-workspace__muted">No media assets loaded yet.</p>
+          )}
+        </article>
+
+        <article className="listing-card listing-card--wide">
+          <h2>Seller Listings</h2>
+          {sellerListings.length > 0 ? (
+            <ul>
+              {sellerListings.slice(0, 6).map((listing) => (
+                <li key={listing.offerId}>
+                  {listing.title} · {listing.status || "unknown"} ·{" "}
+                  {listing.price || "no price"} {listing.currency || ""}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="listing-workspace__muted">
+              Listings will appear after `get_user_listings`.
+            </p>
+          )}
+        </article>
+
+        <article className="listing-card listing-card--wide">
+          <h2>Latest Tool Payload</h2>
+          <pre>{JSON.stringify(lastToolResult || listingDetails || {}, null, 2)}</pre>
         </article>
       </div>
     </section>
