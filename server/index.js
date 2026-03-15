@@ -35,7 +35,9 @@ const {
   emptyListingDraft,
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
+const { createMediaStorage } = require("./lib/media-storage");
 const { createOnboardingStore } = require("./lib/onboarding-store");
+const { createMediaRouter } = require("./routes/media");
 const { createOnboardingRouter } = require("./routes/onboarding");
 const { createToolsRouter } = require("./routes/tools");
 const { createSessionManager } = require("./lib/session");
@@ -60,6 +62,7 @@ const geminiServerClient = new GoogleGenAI({
   apiKey: config.gemini.apiKey,
   apiVersion: config.gemini.apiVersion,
 });
+const mediaStorage = createMediaStorage(config);
 const tokenVault = createTokenVault(config);
 const onboardingStore = createOnboardingStore(config);
 const ebayAuthGateway = createEbayAuthGateway(config, tokenVault);
@@ -204,6 +207,7 @@ app.get("/api/health", (_req, res) => {
     environment: config.ebay.environment,
     callbackUrl: config.callbackUrl,
     storageDriver: config.storage.driver,
+    mediaStorageDriver: config.media.driver,
     geminiAuthMode: "ephemeral",
     sessionCookieName: config.session.cookieName,
   });
@@ -219,6 +223,24 @@ app.use(
   "/api/onboarding",
   createOnboardingRouter({
     onboardingService,
+    requireConnectedSession,
+  })
+);
+
+app.use(
+  "/api/media",
+  createMediaRouter({
+    config,
+    mediaStorage,
+    requireConnectedSession,
+  })
+);
+
+app.use(
+  "/media",
+  createMediaRouter({
+    config,
+    mediaStorage,
     requireConnectedSession,
   })
 );

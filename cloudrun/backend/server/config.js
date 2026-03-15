@@ -9,6 +9,7 @@ const DEFAULT_SCOPES = [
 const DEFAULT_TOKEN_STORE_DRIVER = process.env.K_SERVICE
   ? "firestore"
   : "memory";
+const DEFAULT_MEDIA_STORAGE_DRIVER = process.env.K_SERVICE ? "gcs" : "local";
 
 const envSchema = z.object({
   BACKEND_PORT: z.coerce.number().int().positive().default(8080),
@@ -38,6 +39,14 @@ const envSchema = z.object({
   FIRESTORE_ONBOARDING_COLLECTION: z
     .string()
     .default("sellerOnboardingDefaults"),
+  MEDIA_STORAGE_DRIVER: z
+    .enum(["local", "gcs"])
+    .default(DEFAULT_MEDIA_STORAGE_DRIVER),
+  MEDIA_STORAGE_BUCKET: z.string().min(1).optional(),
+  MEDIA_PUBLIC_BASE_URL: z.string().url().optional(),
+  LOCAL_MEDIA_ROOT: z.string().default(".local/media"),
+  MEDIA_MAX_FILE_SIZE_MB: z.coerce.number().int().positive().max(50).default(20),
+  MEDIA_MAX_FILES: z.coerce.number().int().positive().max(20).default(10),
   GEMINI_API_KEY: z.string().min(1).optional(),
   REACT_APP_GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_EPHEMERAL_USES: z.coerce.number().int().positive().default(3),
@@ -60,6 +69,10 @@ function getConfig(env = process.env) {
     throw new Error(
       "Set GEMINI_API_KEY on the backend. REACT_APP_GEMINI_API_KEY is only supported as a temporary fallback."
     );
+  }
+
+  if (parsed.MEDIA_STORAGE_DRIVER === "gcs" && !parsed.MEDIA_STORAGE_BUCKET) {
+    throw new Error("Set MEDIA_STORAGE_BUCKET when MEDIA_STORAGE_DRIVER=gcs.");
   }
 
   return {
@@ -95,6 +108,16 @@ function getConfig(env = process.env) {
       databaseId: parsed.FIRESTORE_DATABASE_ID,
       tokenCollection: parsed.FIRESTORE_TOKEN_COLLECTION,
       onboardingCollection: parsed.FIRESTORE_ONBOARDING_COLLECTION,
+    },
+    media: {
+      driver: parsed.MEDIA_STORAGE_DRIVER,
+      bucketName: parsed.MEDIA_STORAGE_BUCKET || null,
+      publicBaseUrl: (
+        parsed.MEDIA_PUBLIC_BASE_URL || parsed.PUBLIC_BASE_URL
+      ).replace(/\/$/, ""),
+      localRoot: parsed.LOCAL_MEDIA_ROOT,
+      maxFileSizeBytes: parsed.MEDIA_MAX_FILE_SIZE_MB * 1024 * 1024,
+      maxFiles: parsed.MEDIA_MAX_FILES,
     },
     gemini: {
       apiKey: geminiApiKey,

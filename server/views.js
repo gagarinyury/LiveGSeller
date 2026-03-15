@@ -79,6 +79,8 @@ function renderHome(config) {
           <li><a href="/api/oauth/ebay/status">/api/oauth/ebay/status</a></li>
           <li><a href="/api/onboarding/status">/api/onboarding/status</a></li>
           <li><a href="/api/onboarding/defaults">/api/onboarding/defaults</a></li>
+          <li><code>POST /api/media/listing-photos</code></li>
+          <li><code>GET /media/listing-photos/:assetName</code></li>
           <li><code>POST /api/oauth/ebay/disconnect</code></li>
           <li><code>POST /api/onboarding/defaults</code></li>
           <li><code>POST /api/gemini/session</code></li>
