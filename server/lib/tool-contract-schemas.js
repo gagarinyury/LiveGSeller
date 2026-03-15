@@ -240,8 +240,16 @@ const validateListingDraftOutputSchema = validationResultSchema.extend({
   draftId: z.string().min(1).optional(),
 });
 
+const controlledErrorResponseSchema = z.object({
+  ok: z.literal(false),
+  code: z.string().min(1),
+  message: z.string().min(1),
+  details: z.unknown().optional(),
+});
+
 module.exports = {
   attachMediaToDraftOutputSchema,
+  controlledErrorResponseSchema,
   deleteListingDraftOutputSchema,
   deleteUnpublishedOfferOutputSchema,
   endListingOutputSchema,

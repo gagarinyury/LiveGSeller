@@ -269,6 +269,12 @@ Not yet split into its own script. Recommended next artifact:
 
 - `/Users/yurygagarin/code/EbayGemini/scripts/e2e-tools-failure-matrix.sh`
 
+Current status:
+
+- implemented
+- live-verified against the production backend
+- all expected controlled error codes matched
+
 Recommended first scenarios:
 
 - publish without `confirmed`
@@ -280,6 +286,16 @@ Recommended first scenarios:
 - publish above seller limit
 - delete published offer
 - end unpublished offer
+
+Currently covered live by the failure matrix:
+
+- `PUBLISH_CONFIRMATION_REQUIRED`
+- `UNMANAGED_MEDIA_URL`
+- `REVISE_CONFIRMATION_REQUIRED`
+- `END_CONFIRMATION_REQUIRED`
+- `DELETE_CONFIRMATION_REQUIRED`
+- `OFFER_NOT_UNPUBLISHED`
+- `OFFER_NOT_PUBLISHED`
 
 ## What Must Be True Before Gemini
 
