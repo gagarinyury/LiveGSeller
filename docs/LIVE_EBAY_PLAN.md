@@ -125,6 +125,7 @@ Completed:
 - Backend auth is now bound to a browser session instead of a global shared seller state
 - Frontend now shows a branded `Connect eBay` gate until the current browser session is authorized
 - Backend exposes a disconnect endpoint so the current browser session can be revoked cleanly
+- Session auth bug after OAuth callback was fixed so existing session records with encrypted payloads are treated as connected correctly
 - Frontend demo graph flow removed and replaced with eBay listing workspace scaffolding
 - Live model configuration aligned to the eBay assistant direction
 - Current frontend/backend design surfaces are documented for future redesign passes
@@ -152,17 +153,49 @@ Confirmed backend endpoints:
 
 ## Immediate Next Steps
 
-1. Add a server-side eBay connectivity test endpoint that can refresh and use the stored seller token.
-2. Verify the full end-to-end flow:
+1. Add a server-side eBay connectivity test endpoint that refreshes seller auth from the stored backend token and performs a real eBay API request.
+2. Start the first read-only tool as a backend capability:
+   - recommended first tool: `estimate_market_price`
+   - second likely tool: `suggest_ebay_category`
+3. Verify the full end-to-end flow after each tool step:
    - clean browser shows auth gate
-   - eBay OAuth binds to only that browser session
-   - backend Gemini ephemeral token issuance
-   - frontend live session bootstrap
-3. Implement the first read-only eBay tool:
-   - `suggest_ebay_category` or `estimate_market_price`
+   - authorized browser gets Gemini ephemeral auth
+   - backend can call eBay using the session-bound seller token
+   - frontend live session remains stable
 4. Add canonical `ListingDraft` persistence and `update_listing_draft`.
 5. Add `validate_listing_draft`.
 6. Add publish confirmation flow and `publish_listing`.
+
+## Tool Development Workflow
+
+How tools should be built and verified:
+
+1. The browser never receives raw eBay tokens.
+2. The backend reads the current browser session, loads the encrypted seller token from Firestore, and refreshes/uses it server-side.
+3. Tool logic should live behind backend endpoints or backend tool handlers first.
+4. Verification should be done with real requests from the backend:
+   - `curl` to our backend endpoint
+   - backend then calls eBay using the stored seller auth
+5. If needed, temporary debug endpoints can be added for read-only verification and removed once the tool is stable.
+
+Practical rule:
+
+- We should test `curl -> our backend -> eBay`
+- not `curl -> eBay` with a token copied into the terminal by hand
+
+Reason:
+
+- safer handling of seller auth
+- exact parity with production behavior
+- easier to reuse in Gemini tools once the endpoint logic is stable
+
+Recommended order for the first tool slice:
+
+1. backend endpoint
+2. real eBay request
+3. curl verification
+4. Gemini tool wrapper
+5. frontend/live integration
 
 ## Auth Model Decision
 
