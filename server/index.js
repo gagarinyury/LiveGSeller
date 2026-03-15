@@ -92,7 +92,7 @@ app.get("/auth/ebay/start", (req, res) => {
   res.redirect(authUrl);
 });
 
-app.get(config.callbackPath, async (req, res) => {
+async function handleEbayCallback(req, res) {
   const querySchema = z.object({
     code: z.string().optional(),
     state: z.string().optional(),
@@ -196,7 +196,13 @@ app.get(config.callbackPath, async (req, res) => {
         })
       );
   }
-});
+}
+
+app.get(config.callbackPath, handleEbayCallback);
+
+if (config.callbackPath !== "/oauth/ebay/callback") {
+  app.get("/oauth/ebay/callback", handleEbayCallback);
+}
 
 const server = app.listen(config.port, () => {
   console.log(
