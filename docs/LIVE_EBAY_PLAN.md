@@ -197,6 +197,23 @@ Completed:
   - `publish-listing` succeeded again on a disposable draft after lowering price below the remaining seller limit
   - `revise-listing` succeeded on that published offer
   - `end-listing` successfully withdrew that disposable published offer
+- Gemini Tool Adapter Wave 1 is now implemented end-to-end:
+  - backend Gemini tool registry exists
+  - backend Gemini runtime exists
+  - `GET /api/gemini/tools` is live
+  - `POST /api/gemini/tools/execute` is live
+  - all 17 Wave 1 tools are declared from Zod-backed contracts
+  - destructive Gemini tools are blocked behind backend confirmation tokens
+  - frontend now loads tool declarations after auth/onboarding
+  - frontend now handles `toolcall` events and returns `toolResponse`
+  - frontend now shows a blocking `Yes / No` confirmation sheet for destructive actions
+  - listing workspace no longer uses `googleSearch` and now reflects live tool-driven state
+- Gemini adapter/runtime verification now exists at multiple layers:
+  - server registry/runtime tests
+  - server route tests
+  - frontend workspace dispatch/confirmation tests
+  - production verification of `/api/gemini/tools`
+  - production verification of `/api/gemini/tools/execute`
 
 Working service URLs:
 
@@ -213,6 +230,8 @@ Confirmed backend endpoints:
 - `/api/health`
 - `/api/oauth/ebay/status`
 - `/api/gemini/session`
+- `/api/gemini/tools`
+- `/api/gemini/tools/execute`
 - `/api/oauth/ebay/disconnect`
 - `/api/onboarding/status`
 - `/api/onboarding/defaults`
@@ -246,35 +265,43 @@ Operator helper:
 - `node scripts/sign-session-cookie.js <session-id> --header`
 - `scripts/e2e-tools-smoke.sh [photo1.jpg photo2.jpg ...]`
 
+## Current Stage
+
+Current stage:
+
+- Backend lifecycle surface is complete and curl-verifiable
+- Gemini Tool Adapter Wave 1 is implemented
+- Frontend live session now has real tool declarations and toolcall dispatch
+- Destructive Gemini actions are confirmation-gated
+
+This means the stack is no longer at “backend preparation”. It is now at:
+
+- first real Gemini-connected eBay agent stage
+
 ## Immediate Next Steps
 
-1. Wrap the already-tested backend services as Gemini tool adapters with no business logic in the adapter layer:
-   - `create_listing_draft`
-   - `get_listing_draft`
-   - `list_listing_drafts`
-   - `update_listing_draft`
-   - `validate_listing_draft`
-   - `suggest_ebay_category`
-   - `get_required_item_specifics`
-   - `estimate_market_price`
-   - `list_media_assets`
-   - `attach_media_to_draft`
-   - `remove_media_from_draft`
-   - `publish_listing`
-   - `get_user_listings`
-   - `get_listing_details`
-   - `revise_listing`
-   - `end_listing`
-   - `delete_unpublished_offer`
-2. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
-3. Add a dedicated listings management UI:
+1. Run a true live browser verification of Gemini Live issuing:
+   - one read-only tool call
+   - one destructive tool call paused by confirmation UI
+   - one confirmed destructive completion
+2. Replace the current workspace summary cards with richer operator-facing panels:
+   - current draft
+   - validation issues
+   - media gallery
+   - seller listings
+   - pending confirmations
+3. Add a dedicated listings management UI outside the conversation pane:
    - list listings
    - inspect listing details
    - revise
    - withdraw
    - resume from stored drafts
 4. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
-5. Expand automated tests from curl smoke + server unit tests to targeted service tests for listing resolution, draft persistence, and destructive safeguards.
+5. Add broader automated coverage for:
+   - listing resolution by `listingId`
+   - draft persistence edge cases
+   - confirmation token expiry and mismatch paths
+   - a Gemini-facing end-to-end integration harness
 
 ## Tool Development Workflow
 

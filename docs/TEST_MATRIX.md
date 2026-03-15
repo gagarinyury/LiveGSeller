@@ -133,6 +133,44 @@ Meaning:
 - we now test not only “business logic works”
 - we also test “the resulting JSON shape is safe to expose to Gemini tool adapters”
 
+## Gemini Tool Adapter Layer
+
+Gemini-facing layer now exists in production:
+
+- `/Users/yurygagarin/code/EbayGemini/server/gemini-tools/registry.js`
+- `/Users/yurygagarin/code/EbayGemini/server/gemini-tools/runtime.js`
+- `/Users/yurygagarin/code/EbayGemini/server/routes/gemini-tools.js`
+
+Wave 1 tool count:
+
+- `17`
+
+Runtime policy:
+
+- non-destructive tools execute immediately
+- destructive tools require a confirmation token
+- tool declarations are generated from Zod-backed input schemas
+- runtime output is validated against the same backend output contracts already used for Gemini readiness
+
+Current automated coverage:
+
+- `/Users/yurygagarin/code/EbayGemini/tests/gemini-tool-runtime.test.js`
+- `/Users/yurygagarin/code/EbayGemini/tests/gemini-tools-routes.test.js`
+- `/Users/yurygagarin/code/EbayGemini/src/components/listing-workspace/ListingWorkspace.test.tsx`
+
+What these now prove:
+
+- registry exposes the full Wave 1 tool set
+- declaration generation works against the real tool input schemas
+- runtime executes read-only tools successfully
+- destructive tools return `CONFIRMATION_REQUIRED` without a token
+- destructive tools succeed with a valid token
+- route layer returns:
+  - `412 EBAY_AUTH_REQUIRED`
+  - `409 CONFIRMATION_REQUIRED`
+  - `200` on valid execution
+- frontend loads declarations, dispatches `toolcall`, returns `toolResponse`, and pauses destructive actions behind `Yes / No`
+
 ### 3. Live eBay Integration Matrix
 
 Purpose:
@@ -299,7 +337,7 @@ Currently covered live by the failure matrix:
 
 ## What Must Be True Before Gemini
 
-Gemini should come after this matrix, not before it.
+This gate has now been satisfied for the current Wave 1 scope.
 
 Reason:
 
@@ -313,11 +351,24 @@ Practical rule:
 
 - if a capability cannot be trusted by `curl`, it should not be trusted by Gemini
 
+Current interpretation:
+
+- backend lifecycle surface is trusted by `curl`
+- Gemini adapters are now thin wrappers over that trusted surface
+- remaining Gemini work is no longer backend normalization; it is live conversational verification and UX refinement
+
 ## Recommended Next Testing Work
 
 1. Add dedicated server tests for:
    - normalized listing reconstruction
    - listing resolution by `offerId` and `listingId`
+2. Add targeted tests for confirmation token expiry and mismatch cases.
+3. Add one browser-driven Gemini Live verification harness that proves:
+   - declarations are loaded into the live config
+   - one read-only tool call round-trips from Gemini to backend and back
+   - one destructive tool call pauses on confirmation UI
+   - confirm executes it
+   - reject sends a structured cancellation response
    - negative side-effect confirmation requirements
 2. Add a failure-focused e2e script.
 3. Add a second live seller account when available to verify at least one non-FR marketplace.
