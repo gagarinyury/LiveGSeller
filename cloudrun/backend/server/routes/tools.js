@@ -172,7 +172,7 @@ function createToolsRouter({
       }
 
       const response = toErrorResponse(error, {
-        status: 501,
+        status: 502,
         code: "PUBLISH_LISTING_FAILED",
       });
       res.status(response.status).json(response.body);

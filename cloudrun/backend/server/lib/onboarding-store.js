@@ -19,6 +19,37 @@ class InMemoryOnboardingStore {
       environment: metadata.environment || existing?.environment || null,
       createdAt: existing?.createdAt || storedAt,
       updatedAt: storedAt,
+      resolvedSetup: {
+        ...(existing?.resolvedSetup || {}),
+        ...(metadata.resolvedSetup || {}),
+        updatedAt:
+          metadata.resolvedSetup || existing?.resolvedSetup
+            ? storedAt
+            : undefined,
+      },
+    };
+    if (!metadata.resolvedSetup && !existing?.resolvedSetup) {
+      delete nextRecord.resolvedSetup;
+    }
+    this.records.set(sellerKey, nextRecord);
+    return nextRecord;
+  }
+
+  async saveResolvedSetup(sellerKey, resolvedSetup, metadata = {}) {
+    const existing = this.records.get(sellerKey) || null;
+    const storedAt = new Date().toISOString();
+    const nextRecord = {
+      sellerKey,
+      defaults: existing?.defaults || null,
+      completed: existing?.completed || false,
+      environment: metadata.environment || existing?.environment || null,
+      createdAt: existing?.createdAt || storedAt,
+      updatedAt: storedAt,
+      resolvedSetup: {
+        ...(existing?.resolvedSetup || {}),
+        ...(resolvedSetup || {}),
+        updatedAt: storedAt,
+      },
     };
     this.records.set(sellerKey, nextRecord);
     return nextRecord;
@@ -57,6 +88,38 @@ class FirestoreOnboardingStore {
       environment: metadata.environment || this.environment,
       createdAt: existing?.createdAt || storedAt,
       updatedAt: storedAt,
+      resolvedSetup: {
+        ...(existing?.resolvedSetup || {}),
+        ...(metadata.resolvedSetup || {}),
+        updatedAt:
+          metadata.resolvedSetup || existing?.resolvedSetup
+            ? storedAt
+            : undefined,
+      },
+    };
+    if (!metadata.resolvedSetup && !existing?.resolvedSetup) {
+      delete nextRecord.resolvedSetup;
+    }
+
+    await this.getDoc(sellerKey).set(nextRecord, { merge: true });
+    return nextRecord;
+  }
+
+  async saveResolvedSetup(sellerKey, resolvedSetup, metadata = {}) {
+    const existing = await this.get(sellerKey);
+    const storedAt = new Date().toISOString();
+    const nextRecord = {
+      sellerKey,
+      defaults: existing?.defaults || null,
+      completed: existing?.completed || false,
+      environment: metadata.environment || existing?.environment || this.environment,
+      createdAt: existing?.createdAt || storedAt,
+      updatedAt: storedAt,
+      resolvedSetup: {
+        ...(existing?.resolvedSetup || {}),
+        ...(resolvedSetup || {}),
+        updatedAt: storedAt,
+      },
     };
 
     await this.getDoc(sellerKey).set(nextRecord, { merge: true });

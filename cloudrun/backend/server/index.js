@@ -27,6 +27,12 @@ const {
   createPublishListingService,
 } = require("./ebay/services/publish-listing");
 const {
+  createResolveSellerSetupService,
+} = require("./ebay/services/resolve-seller-setup");
+const {
+  createMapListingDraftToEbayService,
+} = require("./ebay/services/map-listing-draft-to-ebay");
+const {
   createSellerContextService,
 } = require("./ebay/services/seller-context");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
@@ -100,9 +106,22 @@ const onboardingService = createOnboardingService({
   ebayAuthGateway,
   ebayClient,
 });
+const resolveSellerSetupService = createResolveSellerSetupService({
+  config,
+  onboardingService,
+  onboardingStore,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+});
+const mapListingDraftToEbayService = createMapListingDraftToEbayService(config);
 const publishListingService = createPublishListingService({
   onboardingService,
   validateListingDraftService,
+  resolveSellerSetupService,
+  mapListingDraftToEbayService,
+  ebayAuthGateway,
+  ebayClient,
 });
 
 app.use(express.json());

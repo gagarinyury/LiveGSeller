@@ -95,6 +95,7 @@ function createOnboardingService({
       sellerKey: seller.sellerKey,
       defaultsPresent: Boolean(defaults),
       ebayReadiness: readiness,
+      resolvedSetup: record?.resolvedSetup || null,
     };
   }
 
@@ -105,6 +106,7 @@ function createOnboardingService({
       sellerKey: seller.sellerKey,
       defaults: record?.defaults || null,
       completed: Boolean(record?.completed && record?.defaults),
+      resolvedSetup: record?.resolvedSetup || null,
     };
   }
 
@@ -123,6 +125,7 @@ function createOnboardingService({
       defaults,
       defaultsPresent: true,
       ebayReadiness: readiness,
+      resolvedSetup: (await onboardingStore.get(seller.sellerKey))?.resolvedSetup || null,
     };
   }
 

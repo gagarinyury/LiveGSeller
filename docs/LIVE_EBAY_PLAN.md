@@ -136,11 +136,22 @@ Completed:
 - All six target tool endpoints are now scaffolded in the backend
 - Taxonomy-backed category suggestion and required-item-specifics endpoints now call real eBay APIs
 - Draft update and draft validation endpoints now run as backend-native logic with Zod validation
-- `publish_listing` is now a controlled placeholder endpoint that validates input shape and returns an explicit not-implemented response
 - Seller-scoped onboarding defaults flow is now implemented between eBay auth and Gemini Live bootstrap
 - Backend now resolves a stable seller identity from eBay and stores onboarding defaults per seller, not per browser session
 - Frontend now blocks on onboarding and only requests a Gemini session after onboarding is complete
 - `publish_listing` now depends on saved onboarding defaults and will return onboarding-required if seller setup is missing
+- Backend-owned media upload and serving now run through Cloud Run + GCS, not through frontend static assets
+- `publish_listing` now runs a real Inventory API flow:
+  - resolve seller setup
+  - map listing draft to inventory item and offer payloads
+  - upsert inventory item
+  - create or recreate offer
+  - publish offer
+- Operator smoke coverage now has a curl-first script:
+  - `scripts/e2e-tools-smoke.sh`
+  - stops before publish by design
+- Current acceptance blocker is account-side, not code-side:
+  - the active seller session still returns `EBAY_REAUTH_REQUIRED` until the seller reconnects eBay with the latest scopes
 
 Working service URLs:
 
@@ -175,18 +186,15 @@ Confirmed backend endpoints:
 Operator helper:
 
 - `node scripts/sign-session-cookie.js <session-id> --header`
+- `scripts/e2e-tools-smoke.sh [photo1.jpg photo2.jpg ...]`
 
 ## Immediate Next Steps
 
-1. Finish the seller setup path behind onboarding:
-   - read exact business policy details
-   - read exact merchant location details
-   - tighten readiness matching from loose presence checks to defaults-aware matching
-2. Implement the real `publish_listing` Inventory API flow:
-   - inventory item payload mapping
-   - business policy resolution
-   - offer creation
-   - publish offer
+1. Reconnect eBay once on the live backend session and rerun acceptance:
+   - `GET /api/onboarding/status`
+   - `scripts/e2e-tools-smoke.sh`
+   - manual `POST /api/tools/publish-listing`
+2. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
 3. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
 4. Wrap the already-tested backend services as Gemini tool adapters:
    - `suggest_ebay_category`
