@@ -1,5 +1,9 @@
-# Ignore everything except app.yaml and the build directory
-*
-!app.yaml
-!build
-!build/**
+# Cloud Build upload exclusions for Cloud Run source deploy
+.git
+.gitignore
+node_modules
+build
+.env
+.env*
+!.env.example
+npm-debug.log*
