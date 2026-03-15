@@ -1,11 +1,49 @@
 const { AppError } = require("../../lib/app-error");
 
-const EBAY_US_MARKETPLACE_ID = "EBAY_US";
 const EBAY_SELLING_POLICY_PROGRAM = "SELLING_POLICY_MANAGEMENT";
 const DEFAULT_CATEGORY_TYPE = "ALL_EXCLUDING_MOTORS_VEHICLES";
 const LOCATION_TYPE = "WAREHOUSE";
-const COUNTRY_TO_MARKETPLACE = {
-  US: "EBAY_US",
+const MARKETPLACE_CONFIG = {
+  EBAY_US: {
+    currency: "USD",
+    primaryCountry: "US",
+    acceptLanguage: "en-US",
+  },
+  EBAY_GB: {
+    currency: "GBP",
+    primaryCountry: "GB",
+    acceptLanguage: "en-GB",
+  },
+  EBAY_FR: {
+    currency: "EUR",
+    primaryCountry: "FR",
+    acceptLanguage: "fr-FR",
+  },
+  EBAY_DE: {
+    currency: "EUR",
+    primaryCountry: "DE",
+    acceptLanguage: "de-DE",
+  },
+  EBAY_IT: {
+    currency: "EUR",
+    primaryCountry: "IT",
+    acceptLanguage: "it-IT",
+  },
+  EBAY_ES: {
+    currency: "EUR",
+    primaryCountry: "ES",
+    acceptLanguage: "es-ES",
+  },
+  EBAY_CA: {
+    currency: "CAD",
+    primaryCountry: "CA",
+    acceptLanguage: "en-CA",
+  },
+  EBAY_AU: {
+    currency: "AUD",
+    primaryCountry: "AU",
+    acceptLanguage: "en-AU",
+  },
 };
 
 function normalizeString(value) {
@@ -267,24 +305,93 @@ function buildReturnPolicyPayload(defaults) {
   };
 }
 
-function requireDomesticServiceCode(defaults) {
-  if (normalizeString(defaults.domesticShipping.serviceCode)) {
-    return defaults.domesticShipping.serviceCode;
-  }
-
-  throw new AppError({
-    status: 412,
-    code: "ONBOARDING_FULFILLMENT_SERVICE_REQUIRED",
-    message:
-      "Domestic shipping serviceCode is required before the backend can create a fulfillment policy.",
-    details: {
-      path: "domesticShipping.serviceCode",
-    },
-  });
+function parseBoolean(value) {
+  return value === true || String(value).toLowerCase() === "true";
 }
 
-function buildFulfillmentPolicyPayload(defaults) {
-  const domesticServiceCode = requireDomesticServiceCode(defaults);
+function resolveShippingCostType(mode) {
+  return mode === "calculated" ? "CALCULATED" : "FLAT";
+}
+
+function chooseShippingService(services, options) {
+  const matchingServices = services.filter((service) => {
+    const isInternational =
+      parseBoolean(service?.internationalService) ||
+      normalizeUpper(service?.shippingServiceType) === "INTERNATIONAL";
+    if (options.international !== isInternational) {
+      return false;
+    }
+
+    if (service?.validForSellingFlow === false) {
+      return false;
+    }
+
+    const supportedCostTypes = Array.isArray(service?.shippingCostTypes)
+      ? service.shippingCostTypes.map((option) => normalizeUpper(option))
+      : [];
+
+    if (
+      supportedCostTypes.length > 0 &&
+      !supportedCostTypes.includes(resolveShippingCostType(options.mode))
+    ) {
+      return false;
+    }
+
+    return (
+      typeof service?.shippingService === "string" &&
+      service.shippingService.trim().length > 0
+    );
+  });
+
+  return matchingServices[0] || null;
+}
+
+async function resolveShippingService(ebayClient, appAccessToken, marketplaceId, options) {
+  if (normalizeString(options.explicitServiceCode)) {
+    return {
+      shippingServiceCode: options.explicitServiceCode,
+      shippingCarrierCode: options.explicitCarrierCode || undefined,
+    };
+  }
+
+  const marketplaceConfig = MARKETPLACE_CONFIG[marketplaceId];
+  const response = await ebayClient.getShippingServices(
+    appAccessToken,
+    marketplaceId,
+    marketplaceConfig?.acceptLanguage
+  );
+  const services = Array.isArray(response?.shippingServices)
+    ? response.shippingServices
+    : [];
+  const selectedService = chooseShippingService(services, options);
+
+  if (!selectedService) {
+    throw new AppError({
+      status: 412,
+      code: "ONBOARDING_SHIPPING_SERVICE_UNAVAILABLE",
+      message:
+        "eBay did not return a compatible shipping service for the selected marketplace and shipping mode.",
+      details: {
+        marketplaceId,
+        international: options.international,
+        mode: options.mode,
+      },
+    });
+  }
+
+  return {
+    shippingServiceCode: String(selectedService.shippingService),
+    shippingCarrierCode:
+      typeof selectedService.shippingCarrier === "string"
+        ? selectedService.shippingCarrier
+        : undefined,
+  };
+}
+
+function buildFulfillmentPolicyPayload(defaults, shippingContext) {
+  const marketplaceConfig = MARKETPLACE_CONFIG[defaults.marketplaceId];
+  const currency = marketplaceConfig.currency;
+  const domesticService = shippingContext.domesticService;
   const domesticOption =
     defaults.domesticShipping.mode === "calculated"
       ? {
@@ -293,7 +400,8 @@ function buildFulfillmentPolicyPayload(defaults) {
           shippingServices: [
             {
               sortOrder: 1,
-              shippingServiceCode: domesticServiceCode,
+              shippingCarrierCode: domesticService.shippingCarrierCode,
+              shippingServiceCode: domesticService.shippingServiceCode,
               buyerResponsibleForShipping: false,
               buyerResponsibleForPickup: false,
             },
@@ -305,18 +413,19 @@ function buildFulfillmentPolicyPayload(defaults) {
           shippingServices: [
             {
               sortOrder: 1,
-              shippingServiceCode: domesticServiceCode,
+              shippingCarrierCode: domesticService.shippingCarrierCode,
+              shippingServiceCode: domesticService.shippingServiceCode,
               freeShipping: defaults.domesticShipping.mode === "free",
               shippingCost: {
                 value:
                   defaults.domesticShipping.mode === "free"
                     ? "0.00"
                     : Number(defaults.domesticShipping.flatCost || 0).toFixed(2),
-                currency: "USD",
+                currency,
               },
               additionalShippingCost: {
                 value: "0.00",
-                currency: "USD",
+                currency,
               },
               buyerResponsibleForShipping: false,
               buyerResponsibleForPickup: false,
@@ -327,21 +436,7 @@ function buildFulfillmentPolicyPayload(defaults) {
   const shippingOptions = [domesticOption];
 
   if (defaults.internationalShipping.enabled) {
-    const internationalServiceCode = normalizeString(
-      defaults.internationalShipping.serviceCode
-    );
-
-    if (!internationalServiceCode) {
-      throw new AppError({
-        status: 412,
-        code: "ONBOARDING_INTERNATIONAL_SERVICE_REQUIRED",
-        message:
-          "International shipping serviceCode is required before the backend can create an international fulfillment policy.",
-        details: {
-          path: "internationalShipping.serviceCode",
-        },
-      });
-    }
+    const internationalService = shippingContext.internationalService;
 
     shippingOptions.push(
       defaults.internationalShipping.mode === "calculated"
@@ -351,7 +446,8 @@ function buildFulfillmentPolicyPayload(defaults) {
             shippingServices: [
               {
                 sortOrder: 1,
-                shippingServiceCode: internationalServiceCode,
+                shippingCarrierCode: internationalService.shippingCarrierCode,
+                shippingServiceCode: internationalService.shippingServiceCode,
                 buyerResponsibleForShipping: false,
                 buyerResponsibleForPickup: false,
               },
@@ -363,18 +459,19 @@ function buildFulfillmentPolicyPayload(defaults) {
             shippingServices: [
               {
                 sortOrder: 1,
-                shippingServiceCode: internationalServiceCode,
+                shippingCarrierCode: internationalService.shippingCarrierCode,
+                shippingServiceCode: internationalService.shippingServiceCode,
                 freeShipping: defaults.internationalShipping.mode === "free",
                 shippingCost: {
                   value:
                     defaults.internationalShipping.mode === "free"
                       ? "0.00"
                       : Number(defaults.internationalShipping.flatCost || 0).toFixed(2),
-                  currency: "USD",
+                  currency,
                 },
                 additionalShippingCost: {
                   value: "0.00",
-                  currency: "USD",
+                  currency,
                 },
                 buyerResponsibleForShipping: false,
                 buyerResponsibleForPickup: false,
@@ -401,20 +498,12 @@ function buildFulfillmentPolicyPayload(defaults) {
 
 function resolveMarketplace(defaults) {
   const marketplaceId = normalizeUpper(defaults.marketplaceId);
-  if (marketplaceId !== EBAY_US_MARKETPLACE_ID) {
+  const marketplaceConfig = MARKETPLACE_CONFIG[marketplaceId];
+  if (!marketplaceConfig) {
     throw new AppError({
       status: 400,
       code: "UNSUPPORTED_MARKETPLACE",
       message: `Marketplace ${defaults.marketplaceId} is not supported yet.`,
-    });
-  }
-
-  if (COUNTRY_TO_MARKETPLACE[normalizeUpper(defaults.merchantLocation.countryCode)] !== marketplaceId) {
-    throw new AppError({
-      status: 400,
-      code: "MARKETPLACE_COUNTRY_MISMATCH",
-      message:
-        "Merchant location country must match the supported marketplace configuration.",
     });
   }
 
@@ -643,9 +732,34 @@ function createResolveSellerSetupService({
     }
 
     try {
+      const appAccessToken = await ebayAuthGateway.getApplicationAccessToken();
+      const shippingContext = {
+        domesticService: await resolveShippingService(
+          ebayClient,
+          appAccessToken,
+          defaults.marketplaceId,
+          {
+            international: false,
+            mode: defaults.domesticShipping.mode,
+            explicitServiceCode: defaults.domesticShipping.serviceCode,
+          }
+        ),
+        internationalService: defaults.internationalShipping.enabled
+          ? await resolveShippingService(
+              ebayClient,
+              appAccessToken,
+              defaults.marketplaceId,
+              {
+                international: true,
+                mode: defaults.internationalShipping.mode,
+                explicitServiceCode: defaults.internationalShipping.serviceCode,
+              }
+            )
+          : null,
+      };
       const created = await ebayClient.createFulfillmentPolicy(
         accessToken,
-        buildFulfillmentPolicyPayload(defaults)
+        buildFulfillmentPolicyPayload(defaults, shippingContext)
       );
       return String(created?.fulfillmentPolicyId);
     } catch (error) {
@@ -662,7 +776,20 @@ function createResolveSellerSetupService({
     const seller = await sellerContextService.resolve(sessionId);
     const existingRecord = await onboardingStore.get(seller.sellerKey);
     const marketplaceId = resolveMarketplace(defaults);
+    const marketplaceConfig = MARKETPLACE_CONFIG[marketplaceId];
     const accessToken = await ebayAuthGateway.getSellerAccessToken(sessionId);
+
+    if (
+      normalizeUpper(defaults.merchantLocation.countryCode) !== marketplaceConfig.primaryCountry &&
+      !defaults.internationalShipping.enabled
+    ) {
+      throw new AppError({
+        status: 412,
+        code: "ONBOARDING_INTERNATIONAL_SHIPPING_REQUIRED",
+        message:
+          "Enable international shipping when your ship-from country differs from the selected marketplace.",
+      });
+    }
 
     try {
       await ensureSellingPolicyProgram(accessToken);
@@ -695,6 +822,8 @@ function createResolveSellerSetupService({
 
       return {
         marketplaceId,
+        currency: marketplaceConfig.currency,
+        contentLanguage: marketplaceConfig.acceptLanguage,
         merchantLocationKey,
         paymentPolicyId,
         returnPolicyId,

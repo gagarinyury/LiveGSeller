@@ -2,7 +2,11 @@ const express = require("express");
 const { ZodError } = require("zod");
 const { AppError, toErrorResponse } = require("../lib/app-error");
 
-function createOnboardingRouter({ onboardingService, requireConnectedSession }) {
+function createOnboardingRouter({
+  onboardingService,
+  resolveSellerSetupService,
+  requireConnectedSession,
+}) {
   const router = express.Router();
 
   router.get("/status", async (req, res) => {
@@ -43,9 +47,13 @@ function createOnboardingRouter({ onboardingService, requireConnectedSession }) 
         session.sessionId,
         req.body || {}
       );
+      await resolveSellerSetupService.resolve(session.sessionId);
+      const refreshedStatus = await onboardingService.getStatus(session.sessionId);
       res.status(201).json({
         ok: true,
         ...payload,
+        ebayReadiness: refreshedStatus.ebayReadiness,
+        resolvedSetup: refreshedStatus.resolvedSetup,
       });
     } catch (error) {
       if (error instanceof ZodError) {

@@ -141,17 +141,36 @@ Completed:
 - Frontend now blocks on onboarding and only requests a Gemini session after onboarding is complete
 - `publish_listing` now depends on saved onboarding defaults and will return onboarding-required if seller setup is missing
 - Backend-owned media upload and serving now run through Cloud Run + GCS, not through frontend static assets
+- Onboarding save flow now resolves seller setup immediately:
+  - merchant location
+  - payment policy
+  - return policy
+  - fulfillment policy
+- Marketplace-aware seller setup now supports:
+  - `EBAY_US`
+  - `EBAY_GB`
+  - `EBAY_FR`
+  - `EBAY_DE`
+  - `EBAY_IT`
+  - `EBAY_ES`
+  - `EBAY_CA`
+  - `EBAY_AU`
 - `publish_listing` now runs a real Inventory API flow:
   - resolve seller setup
   - map listing draft to inventory item and offer payloads
   - upsert inventory item
   - create or recreate offer
   - publish offer
+- Inventory publish transport no longer depends on `fetch/undici` for the eBay Inventory offer/item path:
+  - `https.request` is used for inventory item and offer endpoints because direct live verification showed `fetch` produced false `Accept-Language` failures against eBay while `curl` and `https.request` succeeded
 - Operator smoke coverage now has a curl-first script:
   - `scripts/e2e-tools-smoke.sh`
   - stops before publish by design
-- Current acceptance blocker is account-side, not code-side:
-  - the active seller session still returns `EBAY_REAUTH_REQUIRED` until the seller reconnects eBay with the latest scopes
+- Real manual publish has now succeeded on production eBay through our backend:
+  - marketplace: `EBAY_FR`
+  - listing id: `127746314850`
+  - offer id: `132823543011`
+  - sku: `EGL-20260315201839-9C2A9843`
 
 Working service URLs:
 
@@ -190,26 +209,22 @@ Operator helper:
 
 ## Immediate Next Steps
 
-1. Reconnect eBay once on the live backend session and rerun acceptance:
-   - `GET /api/onboarding/status`
-   - `scripts/e2e-tools-smoke.sh`
-   - manual `POST /api/tools/publish-listing`
-2. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
-3. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
-4. Wrap the already-tested backend services as Gemini tool adapters:
+1. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
+2. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
+3. Wrap the already-tested backend services as Gemini tool adapters:
    - `suggest_ebay_category`
    - `get_required_item_specifics`
    - `estimate_market_price`
    - `update_listing_draft`
    - `validate_listing_draft`
    - `publish_listing`
-5. Verify the full end-to-end flow after each tool step:
+4. Verify the full end-to-end flow after each tool step:
    - clean browser shows auth gate
    - connected seller without onboarding sees onboarding screen
    - authorized browser gets Gemini ephemeral auth
    - backend can call eBay using the session-bound seller token or app token, depending on the endpoint
    - frontend live session remains stable
-6. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
+5. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
 
 ## Tool Development Workflow
 

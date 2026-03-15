@@ -106,23 +106,41 @@ function normalizeOffer(offerPayload) {
   };
 }
 
-async function findExistingOfferBySku(ebayClient, accessToken, offerPayload) {
+async function findExistingOfferBySku(
+  ebayClient,
+  accessToken,
+  offerPayload,
+  sellerSetup
+) {
   const response = await ebayClient.getOffers(accessToken, {
     marketplaceId: offerPayload.marketplaceId,
     sku: offerPayload.sku,
     limit: 25,
     offset: 0,
+    contentLanguage: sellerSetup.contentLanguage,
   });
   const offers = Array.isArray(response?.offers) ? response.offers : [];
   const matchingOffer = offers.find((offer) => offer?.sku === offerPayload.sku);
   return matchingOffer?.offerId ? normalizeOffer(matchingOffer) : null;
 }
 
-async function recreateUnpublishedOffer(ebayClient, accessToken, offerPayload, existingOffer) {
-  await ebayClient.deleteOffer(accessToken, existingOffer.offerId);
-  const createdOffer = await ebayClient.createOffer(accessToken, offerPayload);
+async function recreateUnpublishedOffer(
+  ebayClient,
+  accessToken,
+  offerPayload,
+  existingOffer,
+  sellerSetup
+) {
+  await ebayClient.deleteOffer(accessToken, existingOffer.offerId, {
+    contentLanguage: sellerSetup.contentLanguage,
+  });
+  const createdOffer = await ebayClient.createOffer(accessToken, offerPayload, {
+    contentLanguage: sellerSetup.contentLanguage,
+  });
   const createdOfferId = String(createdOffer?.offerId);
-  const fetchedOffer = await ebayClient.getOffer(accessToken, createdOfferId);
+  const fetchedOffer = await ebayClient.getOffer(accessToken, createdOfferId, {
+    contentLanguage: sellerSetup.contentLanguage,
+  });
   return normalizeOffer({
     offerId: createdOfferId,
     status: fetchedOffer?.status,
@@ -184,7 +202,10 @@ function createPublishListingService({
       await ebayClient.createOrReplaceInventoryItem(
         accessToken,
         sku,
-        inventoryItemPayload
+        inventoryItemPayload,
+        {
+          contentLanguage: sellerSetup.contentLanguage,
+        }
       );
     } catch (error) {
       throw normalizePublishFailure(error, "inventory_item", {
@@ -201,9 +222,17 @@ function createPublishListingService({
         }
 
         try {
-          const createResponse = await ebayClient.createOffer(accessToken, offerPayload);
+          const createResponse = await ebayClient.createOffer(
+            accessToken,
+            offerPayload,
+            {
+              contentLanguage: sellerSetup.contentLanguage,
+            }
+          );
           const offerId = String(createResponse?.offerId);
-          const fetchedOffer = await ebayClient.getOffer(accessToken, offerId);
+          const fetchedOffer = await ebayClient.getOffer(accessToken, offerId, {
+            contentLanguage: sellerSetup.contentLanguage,
+          });
           createdOffer = normalizeOffer({
             offerId,
             status: fetchedOffer?.status,
@@ -222,7 +251,8 @@ function createPublishListingService({
             const existingOffer = await findExistingOfferBySku(
               ebayClient,
               accessToken,
-              offerPayload
+              offerPayload,
+              sellerSetup
             );
 
             if (!existingOffer) {
@@ -247,7 +277,8 @@ function createPublishListingService({
               ebayClient,
               accessToken,
               offerPayload,
-              existingOffer
+              existingOffer,
+              sellerSetup
             );
             break;
           }
@@ -280,7 +311,10 @@ function createPublishListingService({
     try {
       const publishResponse = await ebayClient.publishOffer(
         accessToken,
-        createdOffer.offerId
+        createdOffer.offerId,
+        {
+          contentLanguage: sellerSetup.contentLanguage,
+        }
       );
 
       return {

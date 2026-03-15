@@ -102,6 +102,7 @@ function createMapListingDraftToEbayService(config) {
   function map(input) {
     const { draft, sellerSetup } = input;
     const marketplaceId = sellerSetup.marketplaceId || config.ebay.marketplaceId;
+    const currency = sellerSetup.currency || "USD";
 
     for (const photoUrl of draft.photos || []) {
       if (!isManagedMediaUrl(mediaBaseUrl, photoUrl)) {
@@ -149,7 +150,7 @@ function createMapListingDraftToEbayService(config) {
       pricingSummary: {
         price: {
           value: formatPrice(draft.price),
-          currency: "USD",
+          currency,
         },
       },
       listingPolicies: {

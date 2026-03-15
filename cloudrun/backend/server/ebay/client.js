@@ -1,3 +1,4 @@
+const https = require("node:https");
 const { AppError } = require("../lib/app-error");
 
 function parseJsonSafely(text) {
@@ -28,6 +29,90 @@ function buildQueryString(searchParams = {}) {
 }
 
 function createEbayClient(config) {
+  async function requestWithHttps({
+    baseUrl,
+    path,
+    accessToken,
+    searchParams,
+    headers,
+    method = "GET",
+    body,
+  }) {
+    const normalizedBody =
+      body && typeof body === "object" && !(body instanceof Buffer)
+        ? JSON.stringify(body)
+        : body;
+    const url = new URL(`${baseUrl}${path}${buildQueryString(searchParams)}`);
+    const requestHeaders = {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      ...(normalizedBody && typeof normalizedBody === "string"
+        ? {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(normalizedBody),
+          }
+        : {}),
+      ...headers,
+    };
+
+    const response = await new Promise((resolve, reject) => {
+      const request = https.request(
+        url,
+        {
+          method,
+          headers: requestHeaders,
+        },
+        (result) => {
+          let text = "";
+          result.setEncoding("utf8");
+          result.on("data", (chunk) => {
+            text += chunk;
+          });
+          result.on("end", () => {
+            resolve({
+              ok:
+                typeof result.statusCode === "number" &&
+                result.statusCode >= 200 &&
+                result.statusCode < 300,
+              status: result.statusCode || 500,
+              text,
+              requestHeaders,
+            });
+          });
+        }
+      );
+
+      request.on("error", reject);
+
+      if (normalizedBody) {
+        request.write(normalizedBody);
+      }
+
+      request.end();
+    });
+
+    const payload = parseJsonSafely(response.text);
+
+    if (!response.ok) {
+      throw new AppError({
+        code: "EBAY_API_REQUEST_FAILED",
+        status: response.status === 401 || response.status === 403 ? 502 : 500,
+        message: `eBay request failed with status ${response.status}`,
+        details: {
+          status: response.status,
+          path,
+          requestHeaders: {
+            ...response.requestHeaders,
+            Authorization: "Bearer <redacted>",
+          },
+          response: payload || response.text || null,
+        },
+      });
+    }
+
+    return payload;
+  }
+
   async function request({
     baseUrl,
     path,
@@ -41,20 +126,22 @@ function createEbayClient(config) {
       body && typeof body === "object" && !(body instanceof Buffer)
         ? JSON.stringify(body)
         : body;
+    const requestHeaders = {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      ...(normalizedBody && typeof normalizedBody === "string"
+        ? {
+            "Content-Type": "application/json",
+          }
+        : {}),
+      ...headers,
+    };
+
     const response = await fetch(
       `${baseUrl}${path}${buildQueryString(searchParams)}`,
       {
         method,
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
-          ...(normalizedBody && typeof normalizedBody === "string"
-            ? {
-                "Content-Type": "application/json",
-              }
-            : {}),
-          ...headers,
-        },
+        headers: requestHeaders,
         body: normalizedBody,
       }
     );
@@ -70,6 +157,10 @@ function createEbayClient(config) {
         details: {
           status: response.status,
           path,
+          requestHeaders: {
+            ...requestHeaders,
+            Authorization: "Bearer <redacted>",
+          },
           response: payload || text || null,
         },
       });
@@ -198,6 +289,21 @@ function createEbayClient(config) {
     });
   }
 
+  async function getShippingServices(accessToken, marketplaceId, acceptLanguage) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/sell/metadata/v1/shipping/marketplace/${encodeURIComponent(
+        marketplaceId
+      )}/get_shipping_services`,
+      accessToken,
+      headers: acceptLanguage
+        ? {
+            "Accept-Language": acceptLanguage,
+          }
+        : undefined,
+    });
+  }
+
   async function getOptedInPrograms(accessToken) {
     return request({
       baseUrl: config.ebay.apiBaseUrl,
@@ -274,18 +380,28 @@ function createEbayClient(config) {
     });
   }
 
-  async function createOrReplaceInventoryItem(accessToken, sku, payload) {
-    return request({
+  async function createOrReplaceInventoryItem(
+    accessToken,
+    sku,
+    payload,
+    options = {}
+  ) {
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: `/sell/inventory/v1/inventory_item/${encodeURIComponent(sku)}`,
       accessToken,
       method: "PUT",
       body: payload,
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
     });
   }
 
   async function getOffers(accessToken, input) {
-    return request({
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: "/sell/inventory/v1/offer",
       accessToken,
@@ -295,42 +411,67 @@ function createEbayClient(config) {
         limit: input.limit || 25,
         offset: input.offset || 0,
       },
+      headers: input.contentLanguage
+        ? {
+            "Content-Language": input.contentLanguage,
+          }
+        : undefined,
     });
   }
 
-  async function createOffer(accessToken, payload) {
-    return request({
+  async function createOffer(accessToken, payload, options = {}) {
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: "/sell/inventory/v1/offer",
       accessToken,
       method: "POST",
       body: payload,
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
     });
   }
 
-  async function getOffer(accessToken, offerId) {
-    return request({
+  async function getOffer(accessToken, offerId, options = {}) {
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: `/sell/inventory/v1/offer/${encodeURIComponent(offerId)}`,
       accessToken,
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
     });
   }
 
-  async function deleteOffer(accessToken, offerId) {
-    return request({
+  async function deleteOffer(accessToken, offerId, options = {}) {
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: `/sell/inventory/v1/offer/${encodeURIComponent(offerId)}`,
       accessToken,
       method: "DELETE",
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
     });
   }
 
-  async function publishOffer(accessToken, offerId) {
-    return request({
+  async function publishOffer(accessToken, offerId, options = {}) {
+    return requestWithHttps({
       baseUrl: config.ebay.apiBaseUrl,
       path: `/sell/inventory/v1/offer/${encodeURIComponent(offerId)}/publish`,
       accessToken,
       method: "POST",
+      headers: options.contentLanguage
+        ? {
+            "Content-Language": options.contentLanguage,
+          }
+        : undefined,
     });
   }
 
@@ -355,6 +496,7 @@ function createEbayClient(config) {
     getPaymentPolicies,
     getReturnPolicies,
     getSellerPrivileges,
+    getShippingServices,
     optInToProgram,
     publishOffer,
     searchBrowseListings,

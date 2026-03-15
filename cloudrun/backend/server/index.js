@@ -242,6 +242,7 @@ app.use(
   "/api/onboarding",
   createOnboardingRouter({
     onboardingService,
+    resolveSellerSetupService,
     requireConnectedSession,
   })
 );
