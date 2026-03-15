@@ -1,4 +1,11 @@
 const DEFAULT_GEMINI_MODEL = "models/gemini-2.5-flash-native-audio-latest";
+const DEFAULT_BACKEND_URL =
+  process.env.NODE_ENV === "production"
+    ? "https://live-agent-backend-44dyqtldla-ew.a.run.app"
+    : "http://localhost:8080";
 
 export const GEMINI_MODEL =
   process.env.REACT_APP_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+export const GEMINI_API_VERSION = "v1alpha";
+export const BACKEND_URL =
+  process.env.REACT_APP_BACKEND_URL || DEFAULT_BACKEND_URL;

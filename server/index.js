@@ -2,6 +2,7 @@ require("dotenv-flow").config();
 
 const express = require("express");
 const EbayAuthToken = require("ebay-oauth-nodejs-client");
+const { GoogleGenAI } = require("@google/genai");
 const { z } = require("zod");
 const { getConfig } = require("./config");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
@@ -9,7 +10,7 @@ const {
   emptyListingDraft,
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
-const { InMemoryTokenVault } = require("./lib/token-vault");
+const { createTokenVault } = require("./lib/token-vault");
 const {
   renderAuthResult,
   renderHome,
@@ -24,7 +25,12 @@ const ebayAuthToken = new EbayAuthToken({
   clientSecret: config.ebay.clientSecret,
   redirectUri: config.ebay.redirectUriName,
 });
-const tokenVault = new InMemoryTokenVault(config.ebay.tokenEncryptionKey);
+const geminiServerClient = new GoogleGenAI({
+  apiKey: config.gemini.apiKey,
+  apiVersion: config.gemini.apiVersion,
+});
+const tokenVault = createTokenVault(config);
+const DEFAULT_USER_KEY = "default";
 
 app.use(express.json());
 
@@ -56,6 +62,8 @@ app.get("/api/health", (_req, res) => {
     service: "ebay-auth-backend",
     environment: config.ebay.environment,
     callbackUrl: config.callbackUrl,
+    storageDriver: config.storage.driver,
+    geminiAuthMode: "ephemeral",
   });
 });
 
@@ -65,13 +73,59 @@ app.get("/api/listing-draft/template", (_req, res) => {
   });
 });
 
-app.get("/api/oauth/ebay/status", (_req, res) => {
+app.get("/api/oauth/ebay/status", async (_req, res) => {
   res.json({
     callbackUrl: config.callbackUrl,
     environment: config.ebay.environment,
-    tokenStatus: tokenVault.getStatus("default"),
+    storageDriver: config.storage.driver,
+    tokenStatus: await tokenVault.getStatus(DEFAULT_USER_KEY),
     scopeCount: config.ebay.scopes.length,
   });
+});
+
+app.post("/api/gemini/session", async (_req, res) => {
+  const tokenStatus = await tokenVault.getStatus(DEFAULT_USER_KEY);
+
+  if (!tokenStatus.connected) {
+    res.status(412).json({
+      ok: false,
+      code: "EBAY_AUTH_REQUIRED",
+      message: "Connect eBay before requesting a Gemini Live session.",
+    });
+    return;
+  }
+
+  const ttlMs = config.gemini.ephemeralTtlMinutes * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+
+  try {
+    const authToken = await geminiServerClient.authTokens.create({
+      config: {
+        uses: config.gemini.ephemeralUses,
+        expireTime: expiresAt,
+        newSessionExpireTime: expiresAt,
+      },
+    });
+
+    if (!authToken.name) {
+      throw new Error("Gemini auth token response did not include a token name");
+    }
+
+    res.status(201).json({
+      ok: true,
+      token: authToken.name,
+      apiVersion: config.gemini.apiVersion,
+      expireTime: expiresAt,
+      newSessionExpireTime: expiresAt,
+      uses: config.gemini.ephemeralUses,
+    });
+  } catch (error) {
+    res.status(502).json({
+      ok: false,
+      code: "GEMINI_SESSION_ISSUE_FAILED",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
 });
 
 app.get("/auth/ebay/start", (req, res) => {
@@ -151,7 +205,7 @@ async function handleEbayCallback(req, res) {
         ? JSON.parse(tokenResponse)
         : tokenResponse;
 
-    tokenVault.save("default", {
+    await tokenVault.save(DEFAULT_USER_KEY, {
       ...tokenPayload,
       obtainedAt: new Date().toISOString(),
     });
@@ -213,6 +267,7 @@ const server = app.listen(config.port, () => {
         port: config.port,
         callbackUrl: config.callbackUrl,
         environment: config.ebay.environment,
+        storageDriver: config.storage.driver,
       },
       null,
       2

@@ -5,6 +5,9 @@ const DEFAULT_SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.inventory",
   "https://api.ebay.com/oauth/api_scope/sell.account",
 ];
+const DEFAULT_TOKEN_STORE_DRIVER = process.env.K_SERVICE
+  ? "firestore"
+  : "memory";
 
 const envSchema = z.object({
   BACKEND_PORT: z.coerce.number().int().positive().default(8080),
@@ -21,6 +24,21 @@ const envSchema = z.object({
     .transform((value) => value === "true"),
   EBAY_TOKEN_ENCRYPTION_KEY: z.string().min(1),
   EBAY_SCOPES: z.string().default(DEFAULT_SCOPES.join(" ")),
+  TOKEN_STORE_DRIVER: z
+    .enum(["memory", "firestore"])
+    .default(DEFAULT_TOKEN_STORE_DRIVER),
+  FIRESTORE_PROJECT_ID: z.string().min(1).optional(),
+  FIRESTORE_DATABASE_ID: z.string().default("(default)"),
+  FIRESTORE_TOKEN_COLLECTION: z.string().default("sellerSessions"),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  REACT_APP_GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_EPHEMERAL_USES: z.coerce.number().int().positive().default(3),
+  GEMINI_EPHEMERAL_TTL_MINUTES: z
+    .coerce.number()
+    .int()
+    .positive()
+    .max(60 * 20)
+    .default(30),
 });
 
 function getConfig(env = process.env) {
@@ -28,6 +46,13 @@ function getConfig(env = process.env) {
   const callbackPath = parsed.EBAY_CALLBACK_PATH.startsWith("/")
     ? parsed.EBAY_CALLBACK_PATH
     : `/${parsed.EBAY_CALLBACK_PATH}`;
+  const geminiApiKey = parsed.GEMINI_API_KEY || parsed.REACT_APP_GEMINI_API_KEY;
+
+  if (!geminiApiKey) {
+    throw new Error(
+      "Set GEMINI_API_KEY on the backend. REACT_APP_GEMINI_API_KEY is only supported as a temporary fallback."
+    );
+  }
 
   return {
     port: parsed.BACKEND_PORT,
@@ -43,6 +68,18 @@ function getConfig(env = process.env) {
       environment: parsed.EBAY_SANDBOX ? "SANDBOX" : "PRODUCTION",
       tokenEncryptionKey: parsed.EBAY_TOKEN_ENCRYPTION_KEY,
       scopes: parsed.EBAY_SCOPES.split(/\s+/).filter(Boolean),
+    },
+    storage: {
+      driver: parsed.TOKEN_STORE_DRIVER,
+      projectId: parsed.FIRESTORE_PROJECT_ID,
+      databaseId: parsed.FIRESTORE_DATABASE_ID,
+      tokenCollection: parsed.FIRESTORE_TOKEN_COLLECTION,
+    },
+    gemini: {
+      apiKey: geminiApiKey,
+      apiVersion: "v1alpha",
+      ephemeralUses: parsed.GEMINI_EPHEMERAL_USES,
+      ephemeralTtlMinutes: parsed.GEMINI_EPHEMERAL_TTL_MINUTES,
     },
   };
 }

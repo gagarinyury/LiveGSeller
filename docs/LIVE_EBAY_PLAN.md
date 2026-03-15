@@ -119,7 +119,9 @@ Completed:
 - Backend deployed to Cloud Run
 - eBay production OAuth keys verified through the official eBay OAuth client
 - Full eBay OAuth authorization code flow completed successfully
-- Backend stores encrypted tokens in a temporary in-memory vault
+- Backend now issues Gemini Live ephemeral tokens server-side
+- Frontend no longer uses a long-lived Gemini API key in the client bundle
+- Backend is configured to persist encrypted seller tokens in Firestore on Cloud Run
 - Frontend demo graph flow removed and replaced with eBay listing workspace scaffolding
 - Live model configuration aligned to the eBay assistant direction
 
@@ -132,17 +134,25 @@ Confirmed backend endpoints:
 
 - `/api/health`
 - `/api/oauth/ebay/status`
+- `/api/gemini/session`
 - `/auth/ebay/start`
 - `/auth/ebay/callback`
 - `/oauth/ebay/callback`
 - `/privacy`
 - `/terms`
 
+Operational note:
+
+- Because the earlier backend revision stored eBay tokens only in memory, moving to Firestore requires a one-time reauthorization so the current backend revision can persist the seller refresh token durably.
+
 ## Immediate Next Steps
 
-1. Replace in-memory token storage with Firestore while keeping encryption with `EBAY_TOKEN_ENCRYPTION_KEY`.
+1. Reconnect eBay once against the Firestore-backed backend revision.
 2. Add a server-side eBay connectivity test endpoint that can refresh and use the stored seller token.
-3. Add Gemini ephemeral token issuance on the backend so the frontend no longer needs a long-lived Gemini API key.
+3. Verify the full end-to-end flow:
+   - eBay OAuth reconnect
+   - backend Gemini ephemeral token issuance
+   - frontend live session bootstrap
 4. Implement the first read-only eBay tool:
    - `suggest_ebay_category` or `estimate_market_price`
 5. Add canonical `ListingDraft` persistence and `update_listing_draft`.

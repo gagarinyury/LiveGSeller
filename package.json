@@ -2,7 +2,8 @@
   "name": "multimodal-live-api-web-console",
   "version": "0.1.0",
   "dependencies": {
-    "@google/genai": "^0.14.0",
+    "@google-cloud/firestore": "^8.3.0",
+    "@google/genai": "^1.45.0",
     "classnames": "^2.5.1",
     "dotenv-flow": "^4.1.0",
     "ebay-oauth-nodejs-client": "^1.2.2",

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./App.scss";
 import { LiveAPIProvider } from "./contexts/LiveAPIContext";
 import SidePanel from "./components/side-panel/SidePanel";
@@ -22,14 +22,12 @@ import ControlTray from "./components/control-tray/ControlTray";
 import ListingWorkspace from "./components/listing-workspace/ListingWorkspace";
 import cn from "classnames";
 import { LiveClientOptions } from "./types";
+import { BACKEND_URL, GEMINI_API_VERSION } from "./lib/app-config";
 
-const API_KEY = process.env.REACT_APP_GEMINI_API_KEY as string;
-if (typeof API_KEY !== "string") {
-  throw new Error("set REACT_APP_GEMINI_API_KEY in .env");
-}
-
-const apiOptions: LiveClientOptions = {
-  apiKey: API_KEY,
+type GeminiSessionResponse = {
+  token: string;
+  apiVersion?: string;
+  message?: string;
 };
 
 function App() {
@@ -38,6 +36,66 @@ function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   // either the screen capture, the video or null, if null we hide it
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
+  const [apiOptions, setApiOptions] = useState<LiveClientOptions | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function createGeminiSession() {
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/gemini/session`, {
+          method: "POST",
+        });
+        const payload = (await response.json()) as GeminiSessionResponse;
+
+        if (!response.ok || !("token" in payload)) {
+          throw new Error(
+            payload.message ||
+              `Gemini session request failed with status ${response.status}`
+          );
+        }
+
+        if (!cancelled) {
+          setApiOptions({
+            apiKey: payload.token,
+            apiVersion: payload.apiVersion || GEMINI_API_VERSION,
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setAuthError(error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
+
+    createGeminiSession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (authError) {
+    return (
+      <div className="App">
+        <main>
+          <p>Gemini Live session bootstrap failed.</p>
+          <p>{authError}</p>
+        </main>
+      </div>
+    );
+  }
+
+  if (!apiOptions) {
+    return (
+      <div className="App">
+        <main>
+          <p>Preparing secure Gemini Live session...</p>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="App">
