@@ -127,11 +127,16 @@ Completed:
 - Backend exposes a disconnect endpoint so the current browser session can be revoked cleanly
 - Frontend demo graph flow removed and replaced with eBay listing workspace scaffolding
 - Live model configuration aligned to the eBay assistant direction
+- Current frontend/backend design surfaces are documented for future redesign passes
 
 Working service URLs:
 
 - Frontend: `https://live-agent-web-44dyqtldla-ew.a.run.app`
 - Backend: `https://live-agent-backend-44dyqtldla-ew.a.run.app`
+
+UI and page map:
+
+- `docs/UI_SURFACES.md`
 
 Confirmed backend endpoints:
 
