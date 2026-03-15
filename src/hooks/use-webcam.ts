@@ -17,9 +17,38 @@
 import { useState, useEffect } from "react";
 import { UseMediaStreamResult } from "./use-media-stream-mux";
 
-export function useWebcam(): UseMediaStreamResult {
+export type VideoInputDevice = {
+  deviceId: string;
+  label: string;
+};
+
+export type UseWebcamResult = UseMediaStreamResult & {
+  devices: VideoInputDevice[];
+  selectedDeviceId: string | null;
+  refreshDevices: () => Promise<VideoInputDevice[]>;
+  setSelectedDeviceId: (deviceId: string | null) => void;
+};
+
+type WebcamStartOptions = {
+  deviceId?: string | null;
+  preferEnvironment?: boolean;
+};
+
+async function listVideoInputDevices() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices
+    .filter((device) => device.kind === "videoinput")
+    .map((device, index) => ({
+      deviceId: device.deviceId,
+      label: device.label || `Camera ${index + 1}`,
+    }));
+}
+
+export function useWebcam(): UseWebcamResult {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [devices, setDevices] = useState<VideoInputDevice[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleStreamEnded = () => {
@@ -40,12 +69,44 @@ export function useWebcam(): UseMediaStreamResult {
     }
   }, [stream]);
 
-  const start = async () => {
+  const refreshDevices = async () => {
+    const nextDevices = await listVideoInputDevices();
+    setDevices(nextDevices);
+    if (
+      nextDevices.length > 0 &&
+      !nextDevices.some((device) => device.deviceId === selectedDeviceId)
+    ) {
+      setSelectedDeviceId(nextDevices[0].deviceId);
+    }
+    return nextDevices;
+  };
+
+  const start = async (options: WebcamStartOptions = {}) => {
+    const nextDeviceId =
+      options.deviceId === undefined ? selectedDeviceId : options.deviceId;
     const mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: true,
+      video:
+        nextDeviceId && nextDeviceId.trim().length > 0
+          ? {
+              deviceId: { exact: nextDeviceId },
+            }
+          : options.preferEnvironment
+            ? {
+                facingMode: { ideal: "environment" },
+              }
+            : true,
     });
+
+    const trackSettings = mediaStream.getVideoTracks()[0]?.getSettings?.();
+    const activeDeviceId =
+      typeof trackSettings?.deviceId === "string" ? trackSettings.deviceId : null;
+
+    if (activeDeviceId) {
+      setSelectedDeviceId(activeDeviceId);
+    }
     setStream(mediaStream);
     setIsStreaming(true);
+    await refreshDevices();
     return mediaStream;
   };
 
@@ -65,5 +126,11 @@ export function useWebcam(): UseMediaStreamResult {
     stream,
   };
 
-  return result;
+  return {
+    ...result,
+    devices,
+    selectedDeviceId,
+    refreshDevices,
+    setSelectedDeviceId,
+  };
 }

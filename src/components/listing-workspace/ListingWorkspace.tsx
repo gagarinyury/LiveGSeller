@@ -11,6 +11,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { BACKEND_URL } from "../../lib/app-config";
 import "./listing-workspace.scss";
+import { UploadedMediaAsset } from "../../App";
 
 type GeminiToolsPayload = {
   ok?: boolean;
@@ -138,7 +139,13 @@ function buildFunctionResponse(
   };
 }
 
-function ListingWorkspaceComponent() {
+type ListingWorkspaceProps = {
+  capturedAssets?: UploadedMediaAsset[];
+};
+
+function ListingWorkspaceComponent({
+  capturedAssets = [],
+}: ListingWorkspaceProps) {
   const { client, setConfig } = useLiveAPIContext();
   const [toolDeclarations, setToolDeclarations] = useState<Tool[]>([]);
   const [declarationsLoaded, setDeclarationsLoaded] = useState(false);
@@ -346,6 +353,20 @@ function ListingWorkspaceComponent() {
     },
     [applyToolResult, client, executeToolViaBackend]
   );
+
+  useEffect(() => {
+    if (capturedAssets.length === 0) {
+      return;
+    }
+
+    setMediaAssets((previous) => {
+      const byId = new Map(previous.map((item) => [item.assetId, item]));
+      for (const asset of capturedAssets) {
+        byId.set(asset.assetId, asset);
+      }
+      return [...byId.values()];
+    });
+  }, [capturedAssets]);
 
   useEffect(() => {
     let cancelled = false;
@@ -587,7 +608,9 @@ function ListingWorkspaceComponent() {
               ))}
             </ul>
           ) : (
-            <p className="listing-workspace__muted">No media assets loaded yet.</p>
+            <p className="listing-workspace__muted">
+              Use the camera button below to capture listing photos.
+            </p>
           )}
         </article>
 

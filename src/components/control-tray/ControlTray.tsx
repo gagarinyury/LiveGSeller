@@ -23,6 +23,7 @@ import { useScreenCapture } from "../../hooks/use-screen-capture";
 import { useWebcam } from "../../hooks/use-webcam";
 import { AudioRecorder } from "../../lib/audio-recorder";
 import AudioPulse from "../audio-pulse/AudioPulse";
+import { BACKEND_URL } from "../../lib/app-config";
 import "./control-tray.scss";
 import SettingsDialog from "../settings-dialog/SettingsDialog";
 
@@ -31,6 +32,7 @@ export type ControlTrayProps = {
   children?: ReactNode;
   supportsVideo: boolean;
   onVideoStreamChange?: (stream: MediaStream | null) => void;
+  onPhotoCaptured?: (asset: any) => void;
   enableEditingSettings?: boolean;
 };
 
@@ -62,13 +64,18 @@ function ControlTray({
   videoRef,
   children,
   onVideoStreamChange = () => {},
+  onPhotoCaptured = () => {},
   supportsVideo,
   enableEditingSettings,
 }: ControlTrayProps) {
-  const videoStreams = [useWebcam(), useScreenCapture()];
+  const webcam = useWebcam();
+  const screenCapture = useScreenCapture();
+  const videoStreams: UseMediaStreamResult[] = [webcam, screenCapture];
   const [activeVideoStream, setActiveVideoStream] =
     useState<MediaStream | null>(null);
-  const [webcam, screenCapture] = videoStreams;
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [isCapturingPhoto, setIsCapturingPhoto] = useState(false);
   const [inVolume, setInVolume] = useState(0);
   const [audioRecorder] = useState(() => new AudioRecorder());
   const [muted, setMuted] = useState(false);
@@ -83,6 +90,15 @@ function ControlTray({
       connectButtonRef.current.focus();
     }
   }, [connected]);
+
+  useEffect(() => {
+    if (!supportsVideo) {
+      return;
+    }
+
+    void webcam.refreshDevices();
+  }, [supportsVideo, webcam]);
+
   useEffect(() => {
     document.documentElement.style.setProperty(
       "--volume",
@@ -148,7 +164,13 @@ function ControlTray({
   //handler for swapping from one video-stream to the next
   const changeStreams = (next?: UseMediaStreamResult) => async () => {
     if (next) {
-      const mediaStream = await next.start();
+      const mediaStream =
+        next.type === "webcam"
+          ? await webcam.start({
+              deviceId: webcam.selectedDeviceId,
+              preferEnvironment: true,
+            })
+          : await next.start();
       setActiveVideoStream(mediaStream);
       onVideoStreamChange(mediaStream);
     } else {
@@ -157,6 +179,92 @@ function ControlTray({
     }
 
     videoStreams.filter((msr) => msr !== next).forEach((msr) => msr.stop());
+  };
+
+  const switchToCamera = async (deviceId: string) => {
+    webcam.setSelectedDeviceId(deviceId);
+    const mediaStream = await webcam.start({ deviceId });
+    setActiveVideoStream(mediaStream);
+    onVideoStreamChange(mediaStream);
+    screenCapture.stop();
+    setCameraMenuOpen(false);
+  };
+
+  const capturePhotoBlob = async () => {
+    if (!activeVideoStream) {
+      throw new Error("No active video stream to capture from.");
+    }
+    const track = activeVideoStream.getVideoTracks()[0];
+    if (!track) {
+      throw new Error("No active camera track available.");
+    }
+
+    if ("ImageCapture" in window) {
+      try {
+        const imageCapture = new (window as any).ImageCapture(track);
+        const blob = await imageCapture.takePhoto();
+        if (blob) {
+          return blob;
+        }
+      } catch (_error) {
+        // fallback to canvas below
+      }
+    }
+
+    const video = videoRef.current;
+    if (!video) {
+      throw new Error("Video preview is not available.");
+    }
+
+    const canvas = document.createElement("canvas");
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Could not create a canvas capture context.");
+    }
+    context.drawImage(video, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.95)
+    );
+    if (!blob) {
+      throw new Error("Canvas photo capture failed.");
+    }
+    return blob;
+  };
+
+  const handleTakePhoto = async () => {
+    try {
+      setIsCapturingPhoto(true);
+      setCaptureError(null);
+      const blob = await capturePhotoBlob();
+      const file = new File([blob], `listing-photo-${Date.now()}.jpg`, {
+        type: blob.type || "image/jpeg",
+      });
+      const formData = new FormData();
+      formData.append("photos", file);
+
+      const response = await fetch(`${BACKEND_URL}/api/media/listing-photos`, {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      });
+      const payload = await response.json();
+      if (!response.ok || !Array.isArray(payload.assets) || payload.assets.length === 0) {
+        throw new Error(
+          payload.message || `Photo upload failed with status ${response.status}`
+        );
+      }
+
+      onPhotoCaptured(payload.assets[0]);
+    } catch (error) {
+      setCaptureError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsCapturingPhoto(false);
+    }
   };
 
   return (
@@ -194,10 +302,55 @@ function ControlTray({
               onIcon="videocam_off"
               offIcon="videocam"
             />
+            <div className="control-tray__camera-tools">
+              <button
+                className="action-button outlined"
+                type="button"
+                onClick={() => setCameraMenuOpen((open) => !open)}
+              >
+                <span className="material-symbols-outlined">cameraswitch</span>
+              </button>
+              <button
+                className="action-button outlined"
+                type="button"
+                onClick={handleTakePhoto}
+                disabled={!webcam.isStreaming || isCapturingPhoto}
+                title="Take listing photo"
+              >
+                <span className="material-symbols-outlined">
+                  {isCapturingPhoto ? "hourglass_top" : "photo_camera"}
+                </span>
+              </button>
+              {cameraMenuOpen ? (
+                <div className="control-tray__camera-menu">
+                  {webcam.devices.length > 0 ? (
+                    webcam.devices.map((device) => (
+                      <button
+                        key={device.deviceId}
+                        type="button"
+                        className={cn("control-tray__camera-option", {
+                          "is-selected":
+                            webcam.selectedDeviceId === device.deviceId,
+                        })}
+                        onClick={() => void switchToCamera(device.deviceId)}
+                      >
+                        {device.label}
+                      </button>
+                    ))
+                  ) : (
+                    <p>No camera list yet. Start camera permission first.</p>
+                  )}
+                </div>
+              ) : null}
+            </div>
           </>
         )}
         {children}
       </nav>
+
+      {captureError ? (
+        <div className="control-tray__capture-error">{captureError}</div>
+      ) : null}
 
       <div className={cn("connection-container", { connected })}>
         <div className="connection-button-container">

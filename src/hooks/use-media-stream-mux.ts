@@ -16,7 +16,10 @@
 
 export type UseMediaStreamResult = {
   type: "webcam" | "screen";
-  start: () => Promise<MediaStream>;
+  start: (options?: {
+    deviceId?: string | null;
+    preferEnvironment?: boolean;
+  }) => Promise<MediaStream>;
   stop: () => void;
   isStreaming: boolean;
   stream: MediaStream | null;

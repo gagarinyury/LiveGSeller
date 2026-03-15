@@ -67,9 +67,22 @@ type OnboardingDefaultsResponse = {
   message?: string;
 };
 
+export type UploadedMediaAsset = {
+  assetId: string;
+  draftId?: string | null;
+  assetName: string;
+  url: string;
+  mimeType: string;
+  contentLength?: number | null;
+  originalFileName?: string | null;
+  updatedAt: string;
+  createdAt: string;
+};
+
 function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
+  const [capturedAssets, setCapturedAssets] = useState<UploadedMediaAsset[]>([]);
   const [apiOptions, setApiOptions] = useState<LiveClientOptions | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [bootstrapVersion, setBootstrapVersion] = useState(0);
@@ -340,7 +353,7 @@ function App() {
               </button>
             </div>
             <div className="main-app-area">
-              <ListingWorkspace />
+              <ListingWorkspace capturedAssets={capturedAssets} />
               <video
                 className={cn("stream", {
                   hidden: !videoRef.current || !videoStream,
@@ -355,6 +368,9 @@ function App() {
               videoRef={videoRef}
               supportsVideo={true}
               onVideoStreamChange={setVideoStream}
+              onPhotoCaptured={(asset) =>
+                setCapturedAssets((current) => [asset, ...current])
+              }
               enableEditingSettings={true}
             >
               {/* put your own buttons here */}

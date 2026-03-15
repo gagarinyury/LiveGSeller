@@ -311,3 +311,34 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
     });
   });
 });
+
+test("surfaces captured assets immediately in the workspace", async () => {
+  (global.fetch as jest.Mock).mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({
+      ok: true,
+      tools: [
+        {
+          functionDeclarations: [],
+        },
+      ],
+    }),
+  });
+
+  render(
+    <ListingWorkspace
+      capturedAssets={[
+        {
+          assetId: "asset-1",
+          assetName: "listing-photo-1.jpg",
+          url: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
+          mimeType: "image/jpeg",
+          updatedAt: "2026-03-16T00:00:00.000Z",
+          createdAt: "2026-03-16T00:00:00.000Z",
+        } as any,
+      ]}
+    />
+  );
+
+  expect(await screen.findByText(/listing-photo-1\.jpg/i)).toBeInTheDocument();
+});
