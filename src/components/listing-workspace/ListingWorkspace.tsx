@@ -43,9 +43,10 @@ function ListingWorkspaceComponent() {
         <p className="listing-workspace__eyebrow">eBay Live Flow</p>
         <h1>Talk, inspect, draft, confirm.</h1>
         <p className="listing-workspace__body">
-          This replaces the Altair demo. The next backend step is to connect
-          real tools for category lookup, draft updates, validation, and
-          publish.
+          This replaces the Altair demo. The backend now exposes seller setup,
+          taxonomy, pricing, draft update, and validation endpoints. The next
+          step is wiring those backend capabilities into Gemini tools and the
+          visible draft UI.
         </p>
       </div>
 
@@ -64,6 +65,7 @@ function ListingWorkspaceComponent() {
           <ul>
             <li>`suggest_ebay_category`</li>
             <li>`get_required_item_specifics`</li>
+            <li>`estimate_market_price`</li>
             <li>`update_listing_draft`</li>
             <li>`validate_listing_draft`</li>
             <li>`publish_listing`</li>

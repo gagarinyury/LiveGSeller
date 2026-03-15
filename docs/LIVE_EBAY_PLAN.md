@@ -137,6 +137,10 @@ Completed:
 - Taxonomy-backed category suggestion and required-item-specifics endpoints now call real eBay APIs
 - Draft update and draft validation endpoints now run as backend-native logic with Zod validation
 - `publish_listing` is now a controlled placeholder endpoint that validates input shape and returns an explicit not-implemented response
+- Seller-scoped onboarding defaults flow is now implemented between eBay auth and Gemini Live bootstrap
+- Backend now resolves a stable seller identity from eBay and stores onboarding defaults per seller, not per browser session
+- Frontend now blocks on onboarding and only requests a Gemini session after onboarding is complete
+- `publish_listing` now depends on saved onboarding defaults and will return onboarding-required if seller setup is missing
 
 Working service URLs:
 
@@ -153,6 +157,8 @@ Confirmed backend endpoints:
 - `/api/oauth/ebay/status`
 - `/api/gemini/session`
 - `/api/oauth/ebay/disconnect`
+- `/api/onboarding/status`
+- `/api/onboarding/defaults`
 - `/api/tools/ebay/connectivity`
 - `/api/tools/suggest-ebay-category`
 - `/api/tools/get-required-item-specifics`
@@ -172,25 +178,30 @@ Operator helper:
 
 ## Immediate Next Steps
 
-1. Implement the real `publish_listing` Inventory API flow:
+1. Finish the seller setup path behind onboarding:
+   - read exact business policy details
+   - read exact merchant location details
+   - tighten readiness matching from loose presence checks to defaults-aware matching
+2. Implement the real `publish_listing` Inventory API flow:
    - inventory item payload mapping
    - business policy resolution
    - offer creation
    - publish offer
-2. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
-3. Wrap the already-tested backend services as Gemini tool adapters:
+3. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
+4. Wrap the already-tested backend services as Gemini tool adapters:
    - `suggest_ebay_category`
    - `get_required_item_specifics`
    - `estimate_market_price`
    - `update_listing_draft`
    - `validate_listing_draft`
    - `publish_listing`
-4. Verify the full end-to-end flow after each tool step:
+5. Verify the full end-to-end flow after each tool step:
    - clean browser shows auth gate
+   - connected seller without onboarding sees onboarding screen
    - authorized browser gets Gemini ephemeral auth
    - backend can call eBay using the session-bound seller token or app token, depending on the endpoint
    - frontend live session remains stable
-5. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
+6. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
 
 ## Tool Development Workflow
 
@@ -271,6 +282,31 @@ Smoke-tested on production backend:
 - connected session -> draft update and validation succeed with backend-native logic
 - connected session -> publish endpoint returns explicit `501 PUBLISH_LISTING_NOT_IMPLEMENTED`
 - sparse/no-match query -> returns structured empty result with warnings, not a 500
+- old seller session after adding `commerce.identity.readonly` -> `412 EBAY_REAUTH_REQUIRED` on onboarding status, which is the expected one-time reconnect requirement
+
+## Onboarding Defaults Status
+
+Implemented now:
+
+- `GET /api/onboarding/status`
+  - requires current connected session
+  - resolves stable seller identity from eBay
+  - checks whether seller-scoped onboarding defaults exist
+  - runs read-only readiness checks against eBay
+- `GET /api/onboarding/defaults`
+  - returns saved defaults for the current seller when present
+- `POST /api/onboarding/defaults`
+  - validates and stores seller defaults in Firestore
+  - does not create eBay locations or policies
+  - re-runs readiness checks and returns the current status
+- frontend bootstrap now runs:
+  - `/api/oauth/ebay/status`
+  - `/api/onboarding/status`
+  - `/api/gemini/session` only after onboarding is complete
+
+Current operational note:
+
+- because onboarding now depends on eBay identity lookup, existing sellers need one reconnect after deployment so the new `commerce.identity.readonly` scope is granted
 
 ## Auth Model Decision
 

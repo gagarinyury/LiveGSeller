@@ -26,15 +26,21 @@ const {
 const {
   createPublishListingService,
 } = require("./ebay/services/publish-listing");
+const {
+  createSellerContextService,
+} = require("./ebay/services/seller-context");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
 const { AppError } = require("./lib/app-error");
 const {
   emptyListingDraft,
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
+const { createOnboardingStore } = require("./lib/onboarding-store");
+const { createOnboardingRouter } = require("./routes/onboarding");
 const { createToolsRouter } = require("./routes/tools");
 const { createSessionManager } = require("./lib/session");
 const { createTokenVault } = require("./lib/token-vault");
+const { createOnboardingService } = require("./onboarding/service");
 const {
   renderAuthResult,
   renderHome,
@@ -55,8 +61,14 @@ const geminiServerClient = new GoogleGenAI({
   apiVersion: config.gemini.apiVersion,
 });
 const tokenVault = createTokenVault(config);
+const onboardingStore = createOnboardingStore(config);
 const ebayAuthGateway = createEbayAuthGateway(config, tokenVault);
 const ebayClient = createEbayClient(config);
+const sellerContextService = createSellerContextService({
+  ebayAuthGateway,
+  ebayClient,
+  tokenVault,
+});
 const connectivityService = createConnectivityService({
   config,
   ebayAuthGateway,
@@ -78,7 +90,15 @@ const requiredItemSpecificsService = createRequiredItemSpecificsService({
 });
 const updateListingDraftService = createUpdateListingDraftService();
 const validateListingDraftService = createValidateListingDraftService();
+const onboardingService = createOnboardingService({
+  config,
+  onboardingStore,
+  sellerContextService,
+  ebayAuthGateway,
+  ebayClient,
+});
 const publishListingService = createPublishListingService({
+  onboardingService,
   validateListingDraftService,
 });
 
@@ -194,6 +214,14 @@ app.get("/api/listing-draft/template", (_req, res) => {
     draft: listingDraftSchema.parse(emptyListingDraft),
   });
 });
+
+app.use(
+  "/api/onboarding",
+  createOnboardingRouter({
+    onboardingService,
+    requireConnectedSession,
+  })
+);
 
 app.use(
   "/api/tools",

@@ -77,7 +77,10 @@ function renderHome(config) {
           <li><a href="/terms">/terms</a></li>
           <li><a href="/api/health">/api/health</a></li>
           <li><a href="/api/oauth/ebay/status">/api/oauth/ebay/status</a></li>
+          <li><a href="/api/onboarding/status">/api/onboarding/status</a></li>
+          <li><a href="/api/onboarding/defaults">/api/onboarding/defaults</a></li>
           <li><code>POST /api/oauth/ebay/disconnect</code></li>
+          <li><code>POST /api/onboarding/defaults</code></li>
           <li><code>POST /api/gemini/session</code></li>
           <li><a href="/api/tools/ebay/connectivity">/api/tools/ebay/connectivity</a></li>
           <li><code>POST /api/tools/suggest-ebay-category</code></li>

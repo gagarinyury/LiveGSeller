@@ -7,9 +7,13 @@ const publishListingInputSchema = z.object({
   confirmed: z.boolean().default(false),
 });
 
-function createPublishListingService({ validateListingDraftService }) {
-  async function publish(rawInput) {
+function createPublishListingService({
+  onboardingService,
+  validateListingDraftService,
+}) {
+  async function publish(rawInput, context = {}) {
     const input = publishListingInputSchema.parse(rawInput);
+    await onboardingService.requireDefaults(context.sessionId);
     const validation = await validateListingDraftService.validate({
       draft: input.draft,
       requiredAspects: [],

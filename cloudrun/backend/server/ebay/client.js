@@ -137,10 +137,67 @@ function createEbayClient(config) {
     });
   }
 
+  async function getCurrentUser(accessToken) {
+    return request({
+      baseUrl: config.ebay.identityApiBaseUrl,
+      path: "/commerce/identity/v1/user/",
+      accessToken,
+    });
+  }
+
+  async function getPaymentPolicies(accessToken, marketplaceId) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/sell/account/v1/payment_policy",
+      accessToken,
+      searchParams: {
+        marketplace_id: marketplaceId,
+      },
+    });
+  }
+
+  async function getReturnPolicies(accessToken, marketplaceId) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/sell/account/v1/return_policy",
+      accessToken,
+      searchParams: {
+        marketplace_id: marketplaceId,
+      },
+    });
+  }
+
+  async function getFulfillmentPolicies(accessToken, marketplaceId) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/sell/account/v1/fulfillment_policy",
+      accessToken,
+      searchParams: {
+        marketplace_id: marketplaceId,
+      },
+    });
+  }
+
+  async function getInventoryLocations(accessToken) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/sell/inventory/v1/location",
+      accessToken,
+      searchParams: {
+        limit: 100,
+      },
+    });
+  }
+
   return {
+    getCurrentUser,
     getCategorySuggestions,
     getDefaultCategoryTreeId,
+    getFulfillmentPolicies,
+    getInventoryLocations,
     getItemAspectsForCategory,
+    getPaymentPolicies,
+    getReturnPolicies,
     getSellerPrivileges,
     searchBrowseListings,
   };

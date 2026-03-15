@@ -157,8 +157,10 @@ function createToolsRouter({
 
   router.post("/publish-listing", async (req, res) => {
     try {
-      await requireConnectedSession(req, res);
-      const result = await publishListingService.publish(req.body || {});
+      const session = await requireConnectedSession(req, res);
+      const result = await publishListingService.publish(req.body || {}, {
+        sessionId: session.sessionId,
+      });
       res.json({
         ok: true,
         ...result,

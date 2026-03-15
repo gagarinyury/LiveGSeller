@@ -4,6 +4,7 @@ const DEFAULT_SCOPES = [
   "https://api.ebay.com/oauth/api_scope",
   "https://api.ebay.com/oauth/api_scope/sell.inventory",
   "https://api.ebay.com/oauth/api_scope/sell.account",
+  "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
 ];
 const DEFAULT_TOKEN_STORE_DRIVER = process.env.K_SERVICE
   ? "firestore"
@@ -34,6 +35,9 @@ const envSchema = z.object({
   FIRESTORE_PROJECT_ID: z.string().min(1).optional(),
   FIRESTORE_DATABASE_ID: z.string().default("(default)"),
   FIRESTORE_TOKEN_COLLECTION: z.string().default("sellerSessions"),
+  FIRESTORE_ONBOARDING_COLLECTION: z
+    .string()
+    .default("sellerOnboardingDefaults"),
   GEMINI_API_KEY: z.string().min(1).optional(),
   REACT_APP_GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_EPHEMERAL_USES: z.coerce.number().int().positive().default(3),
@@ -79,6 +83,9 @@ function getConfig(env = process.env) {
       apiBaseUrl: parsed.EBAY_SANDBOX
         ? "https://api.sandbox.ebay.com"
         : "https://api.ebay.com",
+      identityApiBaseUrl: parsed.EBAY_SANDBOX
+        ? "https://apiz.sandbox.ebay.com"
+        : "https://apiz.ebay.com",
       tokenEncryptionKey: parsed.EBAY_TOKEN_ENCRYPTION_KEY,
       scopes: parsed.EBAY_SCOPES.split(/\s+/).filter(Boolean),
     },
@@ -87,6 +94,7 @@ function getConfig(env = process.env) {
       projectId: parsed.FIRESTORE_PROJECT_ID,
       databaseId: parsed.FIRESTORE_DATABASE_ID,
       tokenCollection: parsed.FIRESTORE_TOKEN_COLLECTION,
+      onboardingCollection: parsed.FIRESTORE_ONBOARDING_COLLECTION,
     },
     gemini: {
       apiKey: geminiApiKey,

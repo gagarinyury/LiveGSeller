@@ -52,6 +52,10 @@ class InMemoryTokenVault {
     return {
       connected: Boolean(record.encryptedPayload),
       hasSession: true,
+      sellerKey: record.sellerKey || null,
+      sellerUserId: record.sellerUserId || null,
+      sellerUsername: record.sellerUsername || null,
+      registrationMarketplaceId: record.registrationMarketplaceId || null,
       hasRefreshToken: Boolean(record.hasRefreshToken),
       accessTokenExpiresIn: record.accessTokenExpiresIn || null,
       scope: record.scope || null,
@@ -131,6 +135,10 @@ class FirestoreTokenVault {
     return {
       connected: Boolean(data.encryptedPayload),
       hasSession: true,
+      sellerKey: data.sellerKey || null,
+      sellerUserId: data.sellerUserId || null,
+      sellerUsername: data.sellerUsername || null,
+      registrationMarketplaceId: data.registrationMarketplaceId || null,
       hasRefreshToken: Boolean(data.hasRefreshToken),
       accessTokenExpiresIn: data.accessTokenExpiresIn || null,
       scope: data.scope || null,

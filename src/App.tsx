@@ -21,6 +21,9 @@ import SidePanel from "./components/side-panel/SidePanel";
 import ControlTray from "./components/control-tray/ControlTray";
 import ListingWorkspace from "./components/listing-workspace/ListingWorkspace";
 import AuthGate from "./components/auth-gate/AuthGate";
+import OnboardingScreen, {
+  OnboardingDefaults,
+} from "./components/onboarding-screen/OnboardingScreen";
 import cn from "classnames";
 import { LiveClientOptions } from "./types";
 import { BACKEND_URL, GEMINI_API_VERSION } from "./lib/app-config";
@@ -32,6 +35,7 @@ type GeminiSessionResponse = {
 };
 
 type AuthStatusResponse = {
+  code?: string;
   tokenStatus?: {
     connected?: boolean;
   };
@@ -41,17 +45,73 @@ type AuthStatusResponse = {
   message?: string;
 };
 
+type OnboardingStatusResponse = {
+  code?: string;
+  connected?: boolean;
+  completed?: boolean;
+  defaultsPresent?: boolean;
+  ebayReadiness?: {
+    hasMerchantLocation?: boolean;
+    hasPaymentPolicy?: boolean;
+    hasReturnPolicy?: boolean;
+    hasFulfillmentPolicy?: boolean;
+    warnings?: string[];
+  };
+  message?: string;
+};
+
+type OnboardingDefaultsResponse = {
+  code?: string;
+  defaults?: OnboardingDefaults | null;
+  completed?: boolean;
+  message?: string;
+};
+
 function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [apiOptions, setApiOptions] = useState<LiveClientOptions | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [bootstrapVersion, setBootstrapVersion] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
+  const [onboardingComplete, setOnboardingComplete] = useState(false);
+  const [onboardingDefaults, setOnboardingDefaults] =
+    useState<OnboardingDefaults | null>(null);
+  const [onboardingReadiness, setOnboardingReadiness] = useState<{
+    hasMerchantLocation?: boolean;
+    hasPaymentPolicy?: boolean;
+    hasReturnPolicy?: boolean;
+    hasFulfillmentPolicy?: boolean;
+    warnings?: string[];
+  } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+
+    async function requestGeminiSession() {
+      const response = await fetch(`${BACKEND_URL}/api/gemini/session`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const payload = (await response.json()) as GeminiSessionResponse;
+
+      if (!response.ok || !("token" in payload)) {
+        if (response.status === 412) {
+          return null;
+        }
+        throw new Error(
+          payload.message ||
+            `Gemini session request failed with status ${response.status}`
+        );
+      }
+
+      return {
+        apiKey: payload.token,
+        apiVersion: payload.apiVersion || GEMINI_API_VERSION,
+      } satisfies LiveClientOptions;
+    }
 
     async function bootstrap() {
       try {
@@ -75,38 +135,99 @@ function App() {
           if (!cancelled) {
             setApiOptions(null);
             setIsConnected(false);
+            setOnboardingComplete(false);
+            setOnboardingDefaults(null);
+            setOnboardingReadiness(null);
             setAuthChecked(true);
           }
           return;
         }
 
-        const response = await fetch(`${BACKEND_URL}/api/gemini/session`, {
-          method: "POST",
-          credentials: "include",
-        });
-        const payload = (await response.json()) as GeminiSessionResponse;
+        const onboardingStatusResponse = await fetch(
+          `${BACKEND_URL}/api/onboarding/status`,
+          {
+            credentials: "include",
+          }
+        );
+        const onboardingStatusPayload =
+          (await onboardingStatusResponse.json()) as OnboardingStatusResponse;
 
-        if (!response.ok || !("token" in payload)) {
-          if (response.status === 412) {
+        if (!onboardingStatusResponse.ok) {
+          if (
+            onboardingStatusResponse.status === 412 &&
+            onboardingStatusPayload.code === "EBAY_REAUTH_REQUIRED"
+          ) {
             if (!cancelled) {
               setApiOptions(null);
               setIsConnected(false);
+              setOnboardingComplete(false);
+              setOnboardingDefaults(null);
+              setOnboardingReadiness(null);
+              setAuthError(
+                onboardingStatusPayload.message ||
+                  "Reconnect eBay to grant seller identity permissions."
+              );
               setAuthChecked(true);
             }
             return;
           }
+
           throw new Error(
-            payload.message ||
-              `Gemini session request failed with status ${response.status}`
+            onboardingStatusPayload.message ||
+              `Onboarding status request failed with status ${onboardingStatusResponse.status}`
           );
         }
 
+        const onboardingComplete = Boolean(onboardingStatusPayload.completed);
+
+        if (!onboardingComplete) {
+          const onboardingDefaultsResponse = await fetch(
+            `${BACKEND_URL}/api/onboarding/defaults`,
+            {
+              credentials: "include",
+            }
+          );
+          const onboardingDefaultsPayload =
+            (await onboardingDefaultsResponse.json()) as OnboardingDefaultsResponse;
+
+          if (!onboardingDefaultsResponse.ok) {
+            throw new Error(
+              onboardingDefaultsPayload.message ||
+                `Onboarding defaults request failed with status ${onboardingDefaultsResponse.status}`
+            );
+          }
+
+          if (!cancelled) {
+            setApiOptions(null);
+            setIsConnected(true);
+            setOnboardingComplete(false);
+            setOnboardingDefaults(onboardingDefaultsPayload.defaults || null);
+            setOnboardingReadiness(onboardingStatusPayload.ebayReadiness || null);
+            setAuthChecked(true);
+          }
+          return;
+        }
+
+        const nextApiOptions = await requestGeminiSession();
+
+        if (!nextApiOptions) {
+          if (!cancelled) {
+            setApiOptions(null);
+            setIsConnected(false);
+            setOnboardingComplete(false);
+            setOnboardingDefaults(null);
+            setOnboardingReadiness(null);
+            setAuthChecked(true);
+          }
+          return;
+        }
+
         if (!cancelled) {
-          setApiOptions({
-            apiKey: payload.token,
-            apiVersion: payload.apiVersion || GEMINI_API_VERSION,
-          });
+          setApiOptions(nextApiOptions);
           setIsConnected(true);
+          setOnboardingComplete(true);
+          setOnboardingDefaults(null);
+          setOnboardingReadiness(onboardingStatusPayload.ebayReadiness || null);
           setAuthChecked(true);
         }
       } catch (error) {
@@ -114,6 +235,9 @@ function App() {
           setAuthError(error instanceof Error ? error.message : String(error));
           setApiOptions(null);
           setIsConnected(false);
+          setOnboardingComplete(false);
+          setOnboardingDefaults(null);
+          setOnboardingReadiness(null);
           setAuthChecked(true);
         }
       }
@@ -124,7 +248,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bootstrapVersion]);
 
   async function disconnectEbay() {
     try {
@@ -144,6 +268,9 @@ function App() {
 
       setApiOptions(null);
       setIsConnected(false);
+      setOnboardingComplete(false);
+      setOnboardingDefaults(null);
+      setOnboardingReadiness(null);
       setAuthError(null);
       setAuthChecked(true);
     } catch (error) {
@@ -170,10 +297,25 @@ function App() {
     );
   }
 
-  if (!isConnected || !apiOptions) {
+  if (!isConnected) {
     return (
       <div className="App">
         <AuthGate authError={authError} connectUrl={connectUrl} />
+      </div>
+    );
+  }
+
+  if (!onboardingComplete || !apiOptions) {
+    return (
+      <div className="App">
+        <OnboardingScreen
+          authError={authError}
+          initialDefaults={onboardingDefaults}
+          initialReadiness={onboardingReadiness}
+          disconnecting={disconnecting}
+          onDisconnect={disconnectEbay}
+          onSaved={() => setBootstrapVersion((current) => current + 1)}
+        />
       </div>
     );
   }
