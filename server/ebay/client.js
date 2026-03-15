@@ -28,16 +28,25 @@ function buildQueryString(searchParams = {}) {
 }
 
 function createEbayClient(config) {
-  async function request({ baseUrl, path, accessToken, searchParams, headers }) {
+  async function request({
+    baseUrl,
+    path,
+    accessToken,
+    searchParams,
+    headers,
+    method = "GET",
+    body,
+  }) {
     const response = await fetch(
       `${baseUrl}${path}${buildQueryString(searchParams)}`,
       {
-        method: "GET",
+        method,
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${accessToken}`,
           ...headers,
         },
+        body,
       }
     );
 
@@ -91,7 +100,47 @@ function createEbayClient(config) {
     });
   }
 
+  async function getDefaultCategoryTreeId(accessToken) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: "/commerce/taxonomy/v1/get_default_category_tree_id",
+      accessToken,
+      searchParams: {
+        marketplace_id: config.ebay.marketplaceId,
+      },
+    });
+  }
+
+  async function getCategorySuggestions(accessToken, input) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/commerce/taxonomy/v1/category_tree/${encodeURIComponent(
+        input.categoryTreeId
+      )}/get_category_suggestions`,
+      accessToken,
+      searchParams: {
+        q: input.query,
+      },
+    });
+  }
+
+  async function getItemAspectsForCategory(accessToken, input) {
+    return request({
+      baseUrl: config.ebay.apiBaseUrl,
+      path: `/commerce/taxonomy/v1/category_tree/${encodeURIComponent(
+        input.categoryTreeId
+      )}/get_item_aspects_for_category`,
+      accessToken,
+      searchParams: {
+        category_id: input.categoryId,
+      },
+    });
+  }
+
   return {
+    getCategorySuggestions,
+    getDefaultCategoryTreeId,
+    getItemAspectsForCategory,
     getSellerPrivileges,
     searchBrowseListings,
   };

@@ -133,6 +133,10 @@ Completed:
 - Seller-scoped connectivity check now refreshes stored auth and calls a real eBay Account API endpoint
 - Read-only pricing endpoint now calls eBay Browse API through an app token and returns normalized market-price data
 - Internal operator helper now signs session cookies locally for `curl -> backend -> eBay` verification without exposing raw seller tokens
+- All six target tool endpoints are now scaffolded in the backend
+- Taxonomy-backed category suggestion and required-item-specifics endpoints now call real eBay APIs
+- Draft update and draft validation endpoints now run as backend-native logic with Zod validation
+- `publish_listing` is now a controlled placeholder endpoint that validates input shape and returns an explicit not-implemented response
 
 Working service URLs:
 
@@ -150,7 +154,12 @@ Confirmed backend endpoints:
 - `/api/gemini/session`
 - `/api/oauth/ebay/disconnect`
 - `/api/tools/ebay/connectivity`
+- `/api/tools/suggest-ebay-category`
+- `/api/tools/get-required-item-specifics`
 - `/api/tools/estimate-market-price`
+- `/api/tools/update-listing-draft`
+- `/api/tools/validate-listing-draft`
+- `/api/tools/publish-listing`
 - `/auth/ebay/start`
 - `/auth/ebay/callback`
 - `/oauth/ebay/callback`
@@ -163,18 +172,25 @@ Operator helper:
 
 ## Immediate Next Steps
 
-1. Wrap `estimate_market_price` as a Gemini tool adapter without changing the underlying backend service.
-2. Add the next read-only capability:
-   - recommended next tool: `suggest_ebay_category`
-   - follow immediately with `get_required_item_specifics`
-3. Verify the full end-to-end flow after each tool step:
+1. Implement the real `publish_listing` Inventory API flow:
+   - inventory item payload mapping
+   - business policy resolution
+   - offer creation
+   - publish offer
+2. Persist canonical `ListingDraft` state server-side instead of sending the full draft on each call.
+3. Wrap the already-tested backend services as Gemini tool adapters:
+   - `suggest_ebay_category`
+   - `get_required_item_specifics`
+   - `estimate_market_price`
+   - `update_listing_draft`
+   - `validate_listing_draft`
+   - `publish_listing`
+4. Verify the full end-to-end flow after each tool step:
    - clean browser shows auth gate
    - authorized browser gets Gemini ephemeral auth
    - backend can call eBay using the session-bound seller token or app token, depending on the endpoint
    - frontend live session remains stable
-4. Add canonical `ListingDraft` persistence and `update_listing_draft`.
-5. Add `validate_listing_draft`.
-6. Add publish confirmation flow and `publish_listing`.
+5. Replace the current listing workspace placeholder with the live draft UI and tool-driven workflow.
 
 ## Tool Development Workflow
 
@@ -222,12 +238,38 @@ Implemented now:
   - obtains an eBay app token server-side
   - calls the eBay Browse API against active fixed-price listings
   - returns normalized pricing statistics and comparables
+- `POST /api/tools/suggest-ebay-category`
+  - requires current session-bound eBay auth
+  - obtains an eBay app token server-side
+  - calls the eBay Taxonomy API for category suggestions
+  - returns normalized best suggestion plus ranked alternatives
+- `POST /api/tools/get-required-item-specifics`
+  - requires current session-bound eBay auth
+  - obtains an eBay app token server-side
+  - calls the eBay Taxonomy API for aspect metadata
+  - returns normalized required and recommended aspects
+- `POST /api/tools/update-listing-draft`
+  - requires current session-bound eBay auth
+  - merges a validated patch into a validated draft
+  - returns the updated draft and changed fields
+- `POST /api/tools/validate-listing-draft`
+  - requires current session-bound eBay auth
+  - runs backend validation rules over a draft
+  - returns validity, missing fields, missing aspects, warnings, and recommended status
+- `POST /api/tools/publish-listing`
+  - requires current session-bound eBay auth
+  - validates the draft and explicit confirmation
+  - currently returns a controlled `501` until the Inventory API publish flow is implemented
 
 Smoke-tested on production backend:
 
 - no cookie -> `412 EBAY_AUTH_REQUIRED`
 - connected session -> seller connectivity succeeds
 - connected session -> pricing succeeds with normalized comparables
+- connected session -> category suggestion succeeds with real Taxonomy data
+- connected session -> required item specifics succeed with real Taxonomy data
+- connected session -> draft update and validation succeed with backend-native logic
+- connected session -> publish endpoint returns explicit `501 PUBLISH_LISTING_NOT_IMPLEMENTED`
 - sparse/no-match query -> returns structured empty result with warnings, not a 500
 
 ## Auth Model Decision

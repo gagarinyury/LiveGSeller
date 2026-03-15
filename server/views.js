@@ -80,7 +80,12 @@ function renderHome(config) {
           <li><code>POST /api/oauth/ebay/disconnect</code></li>
           <li><code>POST /api/gemini/session</code></li>
           <li><a href="/api/tools/ebay/connectivity">/api/tools/ebay/connectivity</a></li>
+          <li><code>POST /api/tools/suggest-ebay-category</code></li>
+          <li><code>POST /api/tools/get-required-item-specifics</code></li>
           <li><code>POST /api/tools/estimate-market-price</code></li>
+          <li><code>POST /api/tools/update-listing-draft</code></li>
+          <li><code>POST /api/tools/validate-listing-draft</code></li>
+          <li><code>POST /api/tools/publish-listing</code></li>
           <li><a href="/api/listing-draft/template">/api/listing-draft/template</a></li>
         </ul>
       </section>

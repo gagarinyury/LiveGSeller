@@ -11,6 +11,21 @@ const { createConnectivityService } = require("./ebay/services/connectivity");
 const {
   createEstimateMarketPriceService,
 } = require("./ebay/services/estimate-market-price");
+const {
+  createSuggestEbayCategoryService,
+} = require("./ebay/services/suggest-ebay-category");
+const {
+  createRequiredItemSpecificsService,
+} = require("./ebay/services/get-required-item-specifics");
+const {
+  createUpdateListingDraftService,
+} = require("./ebay/services/update-listing-draft");
+const {
+  createValidateListingDraftService,
+} = require("./ebay/services/validate-listing-draft");
+const {
+  createPublishListingService,
+} = require("./ebay/services/publish-listing");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
 const { AppError } = require("./lib/app-error");
 const {
@@ -51,6 +66,20 @@ const connectivityService = createConnectivityService({
 const estimateMarketPriceService = createEstimateMarketPriceService({
   ebayAuthGateway,
   ebayClient,
+});
+const suggestEbayCategoryService = createSuggestEbayCategoryService({
+  config,
+  ebayAuthGateway,
+  ebayClient,
+});
+const requiredItemSpecificsService = createRequiredItemSpecificsService({
+  ebayAuthGateway,
+  ebayClient,
+});
+const updateListingDraftService = createUpdateListingDraftService();
+const validateListingDraftService = createValidateListingDraftService();
+const publishListingService = createPublishListingService({
+  validateListingDraftService,
 });
 
 app.use(express.json());
@@ -171,6 +200,11 @@ app.use(
   createToolsRouter({
     connectivityService,
     estimateMarketPriceService,
+    suggestEbayCategoryService,
+    requiredItemSpecificsService,
+    updateListingDraftService,
+    validateListingDraftService,
+    publishListingService,
     requireConnectedSession,
   })
 );

@@ -1,6 +1,7 @@
 const { z } = require("zod");
 
 const itemSpecificValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+const draftStatusSchema = z.enum(["draft", "ready", "published"]);
 
 const listingDraftSchema = z.object({
   itemType: z.string().nullable(),
@@ -13,7 +14,21 @@ const listingDraftSchema = z.object({
   photos: z.array(z.string().url()),
   description: z.string().default(""),
   shipping: z.record(z.string(), z.unknown()),
-  status: z.enum(["draft", "ready", "published"]).default("draft"),
+  status: draftStatusSchema.default("draft"),
+});
+
+const listingDraftPatchSchema = z.object({
+  itemType: z.string().nullable().optional(),
+  title: z.string().optional(),
+  condition: z.string().nullable().optional(),
+  price: z.number().nonnegative().nullable().optional(),
+  quantity: z.number().int().positive().optional(),
+  categoryId: z.string().nullable().optional(),
+  itemSpecifics: z.record(z.string(), itemSpecificValueSchema).optional(),
+  photos: z.array(z.string().url()).optional(),
+  description: z.string().optional(),
+  shipping: z.record(z.string(), z.unknown()).optional(),
+  status: draftStatusSchema.optional(),
 });
 
 const emptyListingDraft = {
@@ -32,5 +47,8 @@ const emptyListingDraft = {
 
 module.exports = {
   emptyListingDraft,
+  itemSpecificValueSchema,
+  draftStatusSchema,
   listingDraftSchema,
+  listingDraftPatchSchema,
 };
