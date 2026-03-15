@@ -15,7 +15,7 @@ Build a live multimodal assistant for eBay listing workflows:
 - This frontend already uses Gemini Live via `@google/genai`.
 - The side-panel switch `Conversations / Tool Use / All` is only a log filter, not a model mode selector.
 - Tool calling is already implemented in the client transport.
-- The sample app currently wires one local function tool (`render_altair`) plus built-in Google Search.
+- The demo `Altair` tool has been removed and replaced by an eBay-oriented listing workspace placeholder.
 - The app streams microphone audio and camera/screen frames into the live session.
 
 Relevant files:
@@ -23,7 +23,7 @@ Relevant files:
 - `src/components/side-panel/SidePanel.tsx`
 - `src/components/logger/Logger.tsx`
 - `src/lib/genai-live-client.ts`
-- `src/components/altair/Altair.tsx`
+- `src/components/listing-workspace/ListingWorkspace.tsx`
 - `src/components/control-tray/ControlTray.tsx`
 
 ## Key Findings
@@ -97,15 +97,65 @@ For strict structured extraction or validation:
 
 Backend tools to implement first:
 
-- `get_user_listings`
-- `get_listing_details`
 - `suggest_ebay_category`
 - `get_required_item_specifics`
+- `estimate_market_price`
 - `update_listing_draft`
 - `validate_listing_draft`
-- `score_listing_quality`
 - `publish_listing`
+
+Second-wave tools:
+
+- `get_user_listings`
+- `get_listing_details`
+- `score_listing_quality`
 - `revise_listing`
+
+## Progress Snapshot
+
+Completed:
+
+- Frontend deployed to Cloud Run
+- Backend deployed to Cloud Run
+- eBay production OAuth keys verified through the official eBay OAuth client
+- Full eBay OAuth authorization code flow completed successfully
+- Backend stores encrypted tokens in a temporary in-memory vault
+- Frontend demo graph flow removed and replaced with eBay listing workspace scaffolding
+- Live model configuration aligned to the eBay assistant direction
+
+Working service URLs:
+
+- Frontend: `https://live-agent-web-44dyqtldla-ew.a.run.app`
+- Backend: `https://live-agent-backend-44dyqtldla-ew.a.run.app`
+
+Confirmed backend endpoints:
+
+- `/api/health`
+- `/api/oauth/ebay/status`
+- `/auth/ebay/start`
+- `/auth/ebay/callback`
+- `/oauth/ebay/callback`
+- `/privacy`
+- `/terms`
+
+## Immediate Next Steps
+
+1. Replace in-memory token storage with Firestore while keeping encryption with `EBAY_TOKEN_ENCRYPTION_KEY`.
+2. Add a server-side eBay connectivity test endpoint that can refresh and use the stored seller token.
+3. Add Gemini ephemeral token issuance on the backend so the frontend no longer needs a long-lived Gemini API key.
+4. Implement the first read-only eBay tool:
+   - `suggest_ebay_category` or `estimate_market_price`
+5. Add canonical `ListingDraft` persistence and `update_listing_draft`.
+6. Add `validate_listing_draft`.
+7. Add publish confirmation flow and `publish_listing`.
+
+## Auth Model Decision
+
+Current decision:
+
+- eBay OAuth is the primary user authorization model for the app.
+- Separate Google user login is not required for the current MVP.
+- Gemini auth should be brokered by the backend through ephemeral token issuance, but this is infrastructure auth, not end-user identity.
 
 ## Recommended UX Flow
 
