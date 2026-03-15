@@ -50,7 +50,7 @@ class InMemoryTokenVault {
       return { connected: false, hasSession: false };
     }
     return {
-      connected: Boolean(record.connected && record.encryptedPayload),
+      connected: Boolean(record.encryptedPayload),
       hasSession: true,
       hasRefreshToken: Boolean(record.hasRefreshToken),
       accessTokenExpiresIn: record.accessTokenExpiresIn || null,
@@ -84,7 +84,6 @@ class FirestoreTokenVault {
     const storedAt = new Date().toISOString();
     await this.getDoc(userKey).set(
       {
-        connected: false,
         updatedAt: sessionData.updatedAt || storedAt,
         ...sessionData,
       },
@@ -130,7 +129,7 @@ class FirestoreTokenVault {
 
     const data = snapshot.data() || {};
     return {
-      connected: Boolean(data.connected && data.encryptedPayload),
+      connected: Boolean(data.encryptedPayload),
       hasSession: true,
       hasRefreshToken: Boolean(data.hasRefreshToken),
       accessTokenExpiresIn: data.accessTokenExpiresIn || null,
