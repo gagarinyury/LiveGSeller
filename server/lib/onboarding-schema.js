@@ -61,7 +61,7 @@ const internationalShippingSchema = z
 const returnsDefaultsSchema = z
   .object({
     accepted: z.boolean(),
-    returnWindowDays: z.number().int().positive().max(60).optional(),
+    returnWindowDays: z.number().int().positive().max(30).optional(),
     returnShippingPayer: returnShippingPayerSchema.optional(),
   })
   .superRefine((value, ctx) => {

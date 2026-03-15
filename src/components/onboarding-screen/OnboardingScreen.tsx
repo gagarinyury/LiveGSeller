@@ -3,7 +3,31 @@ import { BACKEND_URL } from "../../lib/app-config";
 import "./onboarding-screen.scss";
 
 type ShippingMode = "free" | "flat" | "calculated";
-type ReturnShippingPayer = "buyer" | "seller";
+
+const MARKETPLACES = [
+  { value: "EBAY_US", label: "eBay US" },
+  { value: "EBAY_GB", label: "eBay UK" },
+  { value: "EBAY_FR", label: "eBay France" },
+  { value: "EBAY_DE", label: "eBay Germany" },
+  { value: "EBAY_IT", label: "eBay Italy" },
+  { value: "EBAY_ES", label: "eBay Spain" },
+  { value: "EBAY_CA", label: "eBay Canada" },
+  { value: "EBAY_AU", label: "eBay Australia" },
+];
+
+const COUNTRY_OPTIONS = [
+  { value: "FR", label: "France" },
+  { value: "US", label: "United States" },
+  { value: "GB", label: "United Kingdom" },
+  { value: "DE", label: "Germany" },
+  { value: "IT", label: "Italy" },
+  { value: "ES", label: "Spain" },
+  { value: "BE", label: "Belgium" },
+  { value: "NL", label: "Netherlands" },
+  { value: "CH", label: "Switzerland" },
+  { value: "CA", label: "Canada" },
+  { value: "AU", label: "Australia" },
+];
 
 export type OnboardingDefaults = {
   marketplaceId: string;
@@ -31,7 +55,7 @@ export type OnboardingDefaults = {
   returns: {
     accepted: boolean;
     returnWindowDays?: number;
-    returnShippingPayer?: ReturnShippingPayer;
+    returnShippingPayer?: "buyer";
   };
   payment: {
     immediatePayRequired: boolean;
@@ -75,16 +99,21 @@ function normalizeDefaults(defaults: OnboardingDefaults | null): OnboardingDefau
     return {
       ...defaults,
       merchantLocation: {
-        locationKey: defaults.merchantLocation.locationKey || "",
         ...defaults.merchantLocation,
+        locationKey: defaults.merchantLocation.locationKey || "",
       },
       domesticShipping: {
-        serviceCode: defaults.domesticShipping.serviceCode || "",
         ...defaults.domesticShipping,
+        serviceCode: defaults.domesticShipping.serviceCode || "",
       },
       internationalShipping: {
-        serviceCode: defaults.internationalShipping.serviceCode || "",
         ...defaults.internationalShipping,
+        serviceCode: defaults.internationalShipping.serviceCode || "",
+      },
+      returns: {
+        accepted: defaults.returns.accepted,
+        returnWindowDays: defaults.returns.returnWindowDays || 30,
+        returnShippingPayer: "buyer",
       },
     };
   }
@@ -98,7 +127,7 @@ function normalizeDefaults(defaults: OnboardingDefaults | null): OnboardingDefau
       city: "",
       stateOrProvince: "",
       postalCode: "",
-      countryCode: "US",
+      countryCode: "FR",
     },
     handlingTimeDays: 3,
     domesticShipping: {
@@ -136,9 +165,15 @@ export default function OnboardingScreen({
   const [readiness, setReadiness] = useState<OnboardingReadiness | null>(
     initialReadiness || null
   );
+  const [showAdvancedShipping, setShowAdvancedShipping] = useState(false);
+  const [showManualReturnWindow, setShowManualReturnWindow] = useState(false);
 
   useEffect(() => {
-    setFormValues(normalizeDefaults(initialDefaults));
+    const nextDefaults = normalizeDefaults(initialDefaults);
+    setFormValues(nextDefaults);
+    setShowManualReturnWindow(
+      Boolean(nextDefaults.returns.returnWindowDays && ![14, 30].includes(nextDefaults.returns.returnWindowDays))
+    );
   }, [initialDefaults]);
 
   useEffect(() => {
@@ -191,6 +226,17 @@ export default function OnboardingScreen({
     }));
   }
 
+  function setReturnWindowDays(days: number) {
+    setFormValues((current) => ({
+      ...current,
+      returns: {
+        ...current.returns,
+        returnWindowDays: days,
+        returnShippingPayer: "buyer",
+      },
+    }));
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -208,7 +254,9 @@ export default function OnboardingScreen({
           },
           domesticShipping: {
             ...formValues.domesticShipping,
-            serviceCode: formValues.domesticShipping.serviceCode?.trim() || undefined,
+            serviceCode: showAdvancedShipping
+              ? formValues.domesticShipping.serviceCode?.trim() || undefined
+              : undefined,
             flatCost:
               formValues.domesticShipping.mode === "flat"
                 ? formValues.domesticShipping.flatCost
@@ -219,9 +267,10 @@ export default function OnboardingScreen({
             mode: formValues.internationalShipping.enabled
               ? formValues.internationalShipping.mode
               : undefined,
-            serviceCode: formValues.internationalShipping.enabled
-              ? formValues.internationalShipping.serviceCode?.trim() || undefined
-              : undefined,
+            serviceCode:
+              formValues.internationalShipping.enabled && showAdvancedShipping
+                ? formValues.internationalShipping.serviceCode?.trim() || undefined
+                : undefined,
             flatCost:
               formValues.internationalShipping.enabled &&
               formValues.internationalShipping.mode === "flat"
@@ -229,13 +278,11 @@ export default function OnboardingScreen({
                 : undefined,
           },
           returns: {
-            ...formValues.returns,
+            accepted: formValues.returns.accepted,
             returnWindowDays: formValues.returns.accepted
-              ? formValues.returns.returnWindowDays
+              ? Math.min(30, Math.max(1, formValues.returns.returnWindowDays || 30))
               : undefined,
-            returnShippingPayer: formValues.returns.accepted
-              ? formValues.returns.returnShippingPayer
-              : undefined,
+            returnShippingPayer: formValues.returns.accepted ? "buyer" : undefined,
           },
         };
 
@@ -273,12 +320,12 @@ export default function OnboardingScreen({
       <section className="onboarding-screen__hero">
         <div>
           <p className="onboarding-screen__eyebrow">Seller Onboarding</p>
-          <h1>Set your default shipping, returns, and seller location.</h1>
+          <h1>Set your default seller setup once and reuse it everywhere.</h1>
         </div>
         <p className="onboarding-screen__body">
-          This is a one-time setup per eBay seller account. The live agent will
-          reuse these defaults later instead of asking account-level questions in
-          every listing conversation.
+          These are starter defaults for this app, not a locked eBay profile.
+          You can still change policies directly in eBay, and if something
+          important is missing later we will ask you to review onboarding again.
         </p>
         <div className="onboarding-screen__actions">
           <button
@@ -289,16 +336,11 @@ export default function OnboardingScreen({
           >
             {disconnecting ? "Disconnecting..." : "Disconnect eBay"}
           </button>
-          <a
-            className="onboarding-screen__link"
-            href={`${BACKEND_URL}/privacy`}
-          >
+          <a className="onboarding-screen__link" href={`${BACKEND_URL}/privacy`}>
             Privacy
           </a>
         </div>
-        {authError ? (
-          <p className="onboarding-screen__error">{authError}</p>
-        ) : null}
+        {authError ? <p className="onboarding-screen__error">{authError}</p> : null}
       </section>
 
       <div className="onboarding-screen__grid">
@@ -306,7 +348,7 @@ export default function OnboardingScreen({
           <section className="onboarding-form__section">
             <h2>Marketplace</h2>
             <label>
-              <span>Marketplace</span>
+              <span>Where do you want to sell by default?</span>
               <select
                 value={formValues.marketplaceId}
                 onChange={(event) =>
@@ -316,22 +358,21 @@ export default function OnboardingScreen({
                   }))
                 }
               >
-                <option value="EBAY_US">eBay US</option>
+                {MARKETPLACES.map((marketplace) => (
+                  <option key={marketplace.value} value={marketplace.value}>
+                    {marketplace.label}
+                  </option>
+                ))}
               </select>
             </label>
           </section>
 
           <section className="onboarding-form__section">
-            <h2>Merchant Location</h2>
-            <label>
-              <span>Location key (optional)</span>
-              <input
-                value={formValues.merchantLocation.locationKey || ""}
-                onChange={(event) =>
-                  setMerchantLocationField("locationKey", event.target.value)
-                }
-              />
-            </label>
+            <h2>Ship-From Location</h2>
+            <p className="onboarding-form__hint">
+              Enter the real address you ship from. The app handles the internal
+              eBay location key for you.
+            </p>
             <label>
               <span>Location name</span>
               <input
@@ -381,23 +422,25 @@ export default function OnboardingScreen({
                 />
               </label>
               <label>
-                <span>Country code</span>
-                <input
-                  maxLength={2}
+                <span>Ship-from country</span>
+                <select
                   value={formValues.merchantLocation.countryCode}
                   onChange={(event) =>
-                    setMerchantLocationField(
-                      "countryCode",
-                      event.target.value.toUpperCase()
-                    )
+                    setMerchantLocationField("countryCode", event.target.value)
                   }
-                />
+                >
+                  {COUNTRY_OPTIONS.map((country) => (
+                    <option key={country.value} value={country.value}>
+                      {country.label}
+                    </option>
+                  ))}
+                </select>
               </label>
             </div>
           </section>
 
           <section className="onboarding-form__section">
-            <h2>Shipping Defaults</h2>
+            <h2>Shipping</h2>
             <label>
               <span>Handling time (days)</span>
               <input
@@ -414,33 +457,21 @@ export default function OnboardingScreen({
               />
             </label>
             <label>
-              <span>Domestic shipping mode</span>
+              <span>Shipping in your main market</span>
               <select
                 value={formValues.domesticShipping.mode}
                 onChange={(event) =>
-                  setDomesticShippingField(
-                    "mode",
-                    event.target.value as ShippingMode
-                  )
+                  setDomesticShippingField("mode", event.target.value as ShippingMode)
                 }
               >
-                <option value="free">Free</option>
-                <option value="flat">Flat</option>
+                <option value="free">Free shipping</option>
+                <option value="flat">Flat rate</option>
                 <option value="calculated">Calculated</option>
               </select>
             </label>
-            <label>
-              <span>Domestic service code (optional)</span>
-              <input
-                value={formValues.domesticShipping.serviceCode || ""}
-                onChange={(event) =>
-                  setDomesticShippingField("serviceCode", event.target.value)
-                }
-              />
-            </label>
             {formValues.domesticShipping.mode === "flat" ? (
               <label>
-                <span>Domestic flat cost</span>
+                <span>Flat shipping cost</span>
                 <input
                   min={0}
                   step="0.01"
@@ -449,10 +480,28 @@ export default function OnboardingScreen({
                   onChange={(event) =>
                     setDomesticShippingField(
                       "flatCost",
-                      event.target.value === ""
-                        ? undefined
-                        : Number(event.target.value)
+                      event.target.value === "" ? undefined : Number(event.target.value)
                     )
+                  }
+                />
+              </label>
+            ) : null}
+            <label className="onboarding-form__checkbox">
+              <input
+                checked={showAdvancedShipping}
+                type="checkbox"
+                onChange={(event) => setShowAdvancedShipping(event.target.checked)}
+              />
+              <span>Enter shipping service codes manually</span>
+            </label>
+
+            {showAdvancedShipping ? (
+              <label>
+                <span>Main market service code (advanced, optional)</span>
+                <input
+                  value={formValues.domesticShipping.serviceCode || ""}
+                  onChange={(event) =>
+                    setDomesticShippingField("serviceCode", event.target.value)
                   }
                 />
               </label>
@@ -483,22 +532,10 @@ export default function OnboardingScreen({
                     }
                   >
                     <option value="">Select mode</option>
-                    <option value="free">Free</option>
-                    <option value="flat">Flat</option>
+                    <option value="free">Free shipping</option>
+                    <option value="flat">Flat rate</option>
                     <option value="calculated">Calculated</option>
                   </select>
-                </label>
-                <label>
-                  <span>International service code (optional)</span>
-                  <input
-                    value={formValues.internationalShipping.serviceCode || ""}
-                    onChange={(event) =>
-                      setInternationalShippingField(
-                        "serviceCode",
-                        event.target.value
-                      )
-                    }
-                  />
                 </label>
                 {formValues.internationalShipping.mode === "flat" ? (
                   <label>
@@ -507,16 +544,23 @@ export default function OnboardingScreen({
                       min={0}
                       step="0.01"
                       type="number"
-                      value={toCurrencyInput(
-                        formValues.internationalShipping.flatCost
-                      )}
+                      value={toCurrencyInput(formValues.internationalShipping.flatCost)}
                       onChange={(event) =>
                         setInternationalShippingField(
                           "flatCost",
-                          event.target.value === ""
-                            ? undefined
-                            : Number(event.target.value)
+                          event.target.value === "" ? undefined : Number(event.target.value)
                         )
+                      }
+                    />
+                  </label>
+                ) : null}
+                {showAdvancedShipping ? (
+                  <label>
+                    <span>International service code (advanced, optional)</span>
+                    <input
+                      value={formValues.internationalShipping.serviceCode || ""}
+                      onChange={(event) =>
+                        setInternationalShippingField("serviceCode", event.target.value)
                       }
                     />
                   </label>
@@ -527,6 +571,10 @@ export default function OnboardingScreen({
 
           <section className="onboarding-form__section">
             <h2>Returns & Payment</h2>
+            <p className="onboarding-form__hint">
+              Return shipping is set to buyer-paid by default. You can still
+              change this later in eBay.
+            </p>
             <label className="onboarding-form__checkbox">
               <input
                 checked={formValues.returns.accepted}
@@ -544,45 +592,52 @@ export default function OnboardingScreen({
               <span>Accept returns</span>
             </label>
             {formValues.returns.accepted ? (
-              <div className="onboarding-form__row">
-                <label>
-                  <span>Return window (days)</span>
+              <>
+                <div className="onboarding-form__pill-row">
+                  {[14, 30].map((days) => (
+                    <button
+                      key={days}
+                      className={
+                        formValues.returns.returnWindowDays === days &&
+                        !showManualReturnWindow
+                          ? "onboarding-form__pill onboarding-form__pill--active"
+                          : "onboarding-form__pill"
+                      }
+                      type="button"
+                      onClick={() => {
+                        setShowManualReturnWindow(false);
+                        setReturnWindowDays(days);
+                      }}
+                    >
+                      {days} days
+                    </button>
+                  ))}
+                </div>
+                <label className="onboarding-form__checkbox">
                   <input
-                    min={1}
-                    max={60}
-                    type="number"
-                    value={formValues.returns.returnWindowDays || 30}
-                    onChange={(event) =>
-                      setFormValues((current) => ({
-                        ...current,
-                        returns: {
-                          ...current.returns,
-                          returnWindowDays: Number(event.target.value) || 30,
-                        },
-                      }))
-                    }
+                    checked={showManualReturnWindow}
+                    type="checkbox"
+                    onChange={(event) => setShowManualReturnWindow(event.target.checked)}
                   />
+                  <span>Set return window manually</span>
                 </label>
-                <label>
-                  <span>Return shipping payer</span>
-                  <select
-                    value={formValues.returns.returnShippingPayer || "buyer"}
-                    onChange={(event) =>
-                      setFormValues((current) => ({
-                        ...current,
-                        returns: {
-                          ...current.returns,
-                          returnShippingPayer: event.target
-                            .value as ReturnShippingPayer,
-                        },
-                      }))
-                    }
-                  >
-                    <option value="buyer">Buyer</option>
-                    <option value="seller">Seller</option>
-                  </select>
-                </label>
-              </div>
+                {showManualReturnWindow ? (
+                  <label>
+                    <span>Return window (days, up to 30)</span>
+                    <input
+                      min={1}
+                      max={30}
+                      type="number"
+                      value={formValues.returns.returnWindowDays || 30}
+                      onChange={(event) =>
+                        setReturnWindowDays(
+                          Math.min(30, Math.max(1, Number(event.target.value) || 30))
+                        )
+                      }
+                    />
+                  </label>
+                ) : null}
+              </>
             ) : null}
 
             <label className="onboarding-form__checkbox">
@@ -620,8 +675,9 @@ export default function OnboardingScreen({
             <h2>What this setup unlocks</h2>
             <ul>
               <li>The live agent stops asking repetitive account-level questions.</li>
-              <li>`publish_listing` can later use stored seller defaults safely.</li>
+              <li>The app can reuse your defaults and resolve eBay setup in the backend.</li>
               <li>You can reconnect from another browser and reuse the same setup.</li>
+              <li>If eBay setup becomes incomplete later, onboarding will appear again.</li>
             </ul>
           </section>
 
@@ -629,8 +685,7 @@ export default function OnboardingScreen({
             <h2>eBay readiness check</h2>
             <ul>
               <li>
-                Merchant location:{" "}
-                {readiness?.hasMerchantLocation ? "ready" : "missing"}
+                Merchant location: {readiness?.hasMerchantLocation ? "ready" : "missing"}
               </li>
               <li>
                 Payment policy: {readiness?.hasPaymentPolicy ? "ready" : "missing"}
@@ -639,8 +694,7 @@ export default function OnboardingScreen({
                 Return policy: {readiness?.hasReturnPolicy ? "ready" : "missing"}
               </li>
               <li>
-                Fulfillment policy:{" "}
-                {readiness?.hasFulfillmentPolicy ? "ready" : "missing"}
+                Fulfillment policy: {readiness?.hasFulfillmentPolicy ? "ready" : "missing"}
               </li>
             </ul>
             {readiness?.warnings?.length ? (
