@@ -79,6 +79,8 @@ function renderHome(config) {
           <li><a href="/api/oauth/ebay/status">/api/oauth/ebay/status</a></li>
           <li><code>POST /api/oauth/ebay/disconnect</code></li>
           <li><code>POST /api/gemini/session</code></li>
+          <li><a href="/api/tools/ebay/connectivity">/api/tools/ebay/connectivity</a></li>
+          <li><code>POST /api/tools/estimate-market-price</code></li>
           <li><a href="/api/listing-draft/template">/api/listing-draft/template</a></li>
         </ul>
       </section>

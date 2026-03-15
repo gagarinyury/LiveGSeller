@@ -5,11 +5,19 @@ const EbayAuthToken = require("ebay-oauth-nodejs-client");
 const { GoogleGenAI } = require("@google/genai");
 const { z } = require("zod");
 const { getConfig } = require("./config");
+const { createEbayAuthGateway } = require("./ebay/auth");
+const { createEbayClient } = require("./ebay/client");
+const { createConnectivityService } = require("./ebay/services/connectivity");
+const {
+  createEstimateMarketPriceService,
+} = require("./ebay/services/estimate-market-price");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
+const { AppError } = require("./lib/app-error");
 const {
   emptyListingDraft,
   listingDraftSchema,
 } = require("./lib/listing-draft-schema");
+const { createToolsRouter } = require("./routes/tools");
 const { createSessionManager } = require("./lib/session");
 const { createTokenVault } = require("./lib/token-vault");
 const {
@@ -32,6 +40,18 @@ const geminiServerClient = new GoogleGenAI({
   apiVersion: config.gemini.apiVersion,
 });
 const tokenVault = createTokenVault(config);
+const ebayAuthGateway = createEbayAuthGateway(config, tokenVault);
+const ebayClient = createEbayClient(config);
+const connectivityService = createConnectivityService({
+  config,
+  ebayAuthGateway,
+  ebayClient,
+  tokenVault,
+});
+const estimateMarketPriceService = createEstimateMarketPriceService({
+  ebayAuthGateway,
+  ebayClient,
+});
 
 app.use(express.json());
 
@@ -102,6 +122,20 @@ async function getSessionStatus(req, res, options = {}) {
   };
 }
 
+async function requireConnectedSession(req, res) {
+  const session = await getSessionStatus(req, res, { refreshCookie: true });
+
+  if (!session.sessionId || !session.status.connected) {
+    throw new AppError({
+      status: 412,
+      code: "EBAY_AUTH_REQUIRED",
+      message: "Connect eBay before calling tool endpoints.",
+    });
+  }
+
+  return session;
+}
+
 app.get("/", (_req, res) => {
   res.type("html").send(renderHome(config));
 });
@@ -131,6 +165,15 @@ app.get("/api/listing-draft/template", (_req, res) => {
     draft: listingDraftSchema.parse(emptyListingDraft),
   });
 });
+
+app.use(
+  "/api/tools",
+  createToolsRouter({
+    connectivityService,
+    estimateMarketPriceService,
+    requireConnectedSession,
+  })
+);
 
 app.get("/api/oauth/ebay/status", async (req, res) => {
   const session = await getSessionStatus(req, res, { refreshCookie: true });

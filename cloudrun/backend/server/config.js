@@ -25,6 +25,7 @@ const envSchema = z.object({
     .string()
     .default("false")
     .transform((value) => value === "true"),
+  EBAY_MARKETPLACE_ID: z.string().default("EBAY_US"),
   EBAY_TOKEN_ENCRYPTION_KEY: z.string().min(1),
   EBAY_SCOPES: z.string().default(DEFAULT_SCOPES.join(" ")),
   TOKEN_STORE_DRIVER: z
@@ -74,6 +75,10 @@ function getConfig(env = process.env) {
       devId: parsed.EBAY_DEV_ID,
       redirectUriName: parsed.EBAY_RU_NAME,
       environment: parsed.EBAY_SANDBOX ? "SANDBOX" : "PRODUCTION",
+      marketplaceId: parsed.EBAY_MARKETPLACE_ID,
+      apiBaseUrl: parsed.EBAY_SANDBOX
+        ? "https://api.sandbox.ebay.com"
+        : "https://api.ebay.com",
       tokenEncryptionKey: parsed.EBAY_TOKEN_ENCRYPTION_KEY,
       scopes: parsed.EBAY_SCOPES.split(/\s+/).filter(Boolean),
     },
