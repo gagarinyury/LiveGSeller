@@ -949,7 +949,7 @@ function ListingWorkspaceComponent({
             eventType: "live_tool_response_send_started",
             traceId: agent.traceId,
             draftId: currentDraft?.draftId || null,
-            functionCallId: activePendingConfirmation.functionCallId,
+            functionCallId: activePendingConfirmation.functionCallId || null,
             toolName: activePendingConfirmation.toolName,
             payload: {
               responseKind: "cancelled",
@@ -959,7 +959,7 @@ function ListingWorkspaceComponent({
           client.sendToolResponse(
             buildFunctionResponse(
               {
-                id: activePendingConfirmation.functionCallId,
+                id: activePendingConfirmation.functionCallId || "",
                 name: activePendingConfirmation.toolName,
               },
               {
@@ -976,7 +976,7 @@ function ListingWorkspaceComponent({
             eventType: "live_tool_response_sent",
             traceId: agent.traceId,
             draftId: currentDraft?.draftId || null,
-            functionCallId: activePendingConfirmation.functionCallId,
+            functionCallId: activePendingConfirmation.functionCallId || null,
             toolName: activePendingConfirmation.toolName,
             payload: {
               responseKind: "cancelled",
@@ -988,7 +988,7 @@ function ListingWorkspaceComponent({
             eventType: "live_tool_response_send_failed",
             traceId: agent.traceId,
             draftId: currentDraft?.draftId || null,
-            functionCallId: activePendingConfirmation.functionCallId,
+            functionCallId: activePendingConfirmation.functionCallId || null,
             toolName: activePendingConfirmation.toolName,
             payload: {
               responseKind: "cancelled",
