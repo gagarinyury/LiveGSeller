@@ -23,13 +23,14 @@ Interpretation:
 Currently safe to describe as production-proven:
 
 - backend lifecycle surface on the current seller flow, primarily `EBAY_FR`
+- same-origin mobile OAuth callback handoff on the unified backend deployment
 
 Currently not yet safe to describe as production-proven:
 
-- mobile OAuth bootstrap/handoff on real phones
 - stable browser Gemini Live connect plus first tool call under real user conditions
 - tool audit logging
 - planner/state-machine behavior, because it does not exist yet
+- account-specific onboarding readiness for newly connected sellers across marketplaces
 
 ## Contract Layer
 
@@ -188,7 +189,8 @@ Purpose:
 
 | Area | Current Proof Level | Notes |
 | --- | --- | --- |
-| Mobile OAuth bootstrap/handoff | `live-verified` as problematic, not `production-proven` | Real phone failures observed in logs |
+| Mobile OAuth bootstrap/handoff on unified backend origin | `live-verified` with successful same-origin phone traces | Cross-origin cookie failure was observed on the retired split web/backend deployment, not on the unified backend deployment |
+| Account-specific onboarding readiness after OAuth | `live-verified` as problematic, not `production-proven` | Some seller accounts now fail at `GET /api/onboarding/status` with downstream eBay `400/500` behavior after successful OAuth |
 | Live session connect + first tool call | `code-supported` + partial live evidence, not `production-proven` | Live disconnect observed before backend tool execution |
 | Destructive confirmation flow in live UI | `test-covered` + partial deployed evidence | Stronger browser proof still needed |
 | Tool audit logging | Not implemented | Required for the next orchestration wave |

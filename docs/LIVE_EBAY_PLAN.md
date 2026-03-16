@@ -13,12 +13,14 @@ The stack is no longer at backend preparation. It now has:
 - frontend Live tool declaration loading and toolcall dispatch
 - destructive action confirmation gating
 - live camera photo capture wired into backend media upload
+- a single-origin Cloud Run deployment path where the backend serves the production React build
 
 ## What Is Proven
 
 The following are implemented and proven by code, tests, live curl verification, or verified production logs:
 
 - session-bound eBay auth and onboarding
+- same-origin mobile OAuth handoff on the unified backend deployment
 - seller-scoped onboarding defaults
 - backend-owned media upload and public media serving
 - seller-owned drafts and media asset metadata
@@ -53,15 +55,36 @@ Interpretation:
 
 The following should be treated as deployed or partially verified, but not yet production-proven:
 
-- stable mobile OAuth handoff and post-callback bootstrap on real phones
 - stable browser Gemini Live roundtrip under real user conditions
 - live reliability of the first tool call after voice interaction
 - browser-side operator workflow beyond manual smoke coverage
+- account-specific onboarding readiness reliability after successful OAuth
 
 Important distinction:
 
 - backend lifecycle surface is proven
 - live conversational reliability is not yet proven to the same standard
+
+## Current Production Deployment
+
+Current production deployment as of March 16, 2026:
+
+- primary app URL: `https://live-agent-backend-44dyqtldla-ew.a.run.app`
+- production traffic is served by `live-agent-backend`
+- the backend now serves the built React app and all `/api`, `/auth`, and `/media` routes from the same origin
+- `live-agent-web` is legacy-only and should not be used as the primary entry URL
+
+Operational interpretation:
+
+- there is no separate "third Cloud Run service" for the unified fix
+- the fix was deployed as a new revision of `live-agent-backend`
+- old backend revisions may remain listed in Cloud Run, but only the latest ready revision carries traffic
+
+Current known issue:
+
+- mobile cross-origin cookie loss is no longer the primary blocker on the unified deployment
+- a separate account-specific onboarding failure still exists for some seller accounts after successful OAuth
+- this failure currently appears during `GET /api/onboarding/status`, not during OAuth callback or session restore
 
 ## Native Gemini Capabilities We Already Use
 
