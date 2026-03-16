@@ -69,8 +69,6 @@ export type PlannerOutput = {
 type UseAgentOrchestratorInput = {
   client: GenAILiveClient;
   currentDraftId?: string | null;
-  latestToolName?: string | null;
-  latestToolResult?: any;
 };
 
 function extractLatestUserText(message: unknown): string | null {
@@ -89,8 +87,6 @@ function extractLatestUserText(message: unknown): string | null {
 export function useAgentOrchestrator({
   client,
   currentDraftId,
-  latestToolName,
-  latestToolResult,
 }: UseAgentOrchestratorInput) {
   const [traceId, setTraceId] = useState<string | null>(null);
   const [traceEvents, setTraceEvents] = useState<AuditTraceEvent[]>([]);
@@ -101,7 +97,6 @@ export function useAgentOrchestrator({
   const [latestUserMessage, setLatestUserMessage] = useState<string | null>(null);
 
   const traceIdRef = useRef<string | null>(null);
-  const lastPlannerFingerprintRef = useRef<string | null>(null);
   const latestUserMessageRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -255,11 +250,13 @@ export function useAgentOrchestrator({
         : [];
       for (const functionCall of functionCalls) {
         const candidateUserText =
-          typeof functionCall?.args?.title === "string"
-            ? functionCall.args.title.trim()
-            : typeof functionCall?.args?.query === "string"
-              ? functionCall.args.query.trim()
-              : null;
+          typeof functionCall?.args?.intentText === "string"
+            ? functionCall.args.intentText.trim()
+            : typeof functionCall?.args?.factsText === "string"
+              ? functionCall.args.factsText.trim()
+              : typeof functionCall?.args?.editText === "string"
+                ? functionCall.args.editText.trim()
+                : null;
         if (candidateUserText) {
           setLatestUserMessage(candidateUserText);
         }
@@ -276,17 +273,6 @@ export function useAgentOrchestrator({
                 : {},
           },
         });
-        if (candidateUserText) {
-          void requestPlanNextStep({
-            latestUserMessage: candidateUserText,
-            recentToolName:
-              typeof functionCall.name === "string" ? functionCall.name : undefined,
-            recentToolResult:
-              functionCall.args && typeof functionCall.args === "object"
-                ? functionCall.args
-                : undefined,
-          });
-        }
       }
     };
     const onLog = (log: { type: string; message: unknown }) => {
@@ -298,9 +284,6 @@ export function useAgentOrchestrator({
         return;
       }
       setLatestUserMessage(latestUserMessage);
-      void requestPlanNextStep({
-        latestUserMessage,
-      });
     };
 
     client.on("open", onOpen);
@@ -314,26 +297,7 @@ export function useAgentOrchestrator({
       client.off("toolcall", onToolCall);
       client.off("log", onLog as any);
     };
-  }, [client, currentDraftId, recordLiveEvent, requestPlanNextStep]);
-
-  useEffect(() => {
-    if (!latestToolName) {
-      return;
-    }
-    const fingerprint = JSON.stringify({
-      draftId: currentDraftId || null,
-      latestToolName,
-      latestToolResult,
-    });
-    if (fingerprint === lastPlannerFingerprintRef.current) {
-      return;
-    }
-    lastPlannerFingerprintRef.current = fingerprint;
-    void requestPlanNextStep({
-      recentToolName: latestToolName,
-      recentToolResult: latestToolResult,
-    });
-  }, [currentDraftId, latestToolName, latestToolResult, requestPlanNextStep]);
+  }, [client, currentDraftId, recordLiveEvent]);
 
   return useMemo(
     () => ({

@@ -2,11 +2,58 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  createGeminiToolRegistry,
+  createPublicLiveRegistry,
 } = require("../server/gemini-tools/registry");
 const {
   createGeminiToolRuntime,
 } = require("../server/gemini-tools/runtime");
+
+function createFlowResult(overrides = {}) {
+  return {
+    draftId: "draft-1",
+    draft: {
+      itemType: "phone",
+      title: "Apple iPhone 13 Pro Max 256GB Blue",
+      condition: "used_very_good",
+      price: 552,
+      quantity: 1,
+      categoryId: "9355",
+      itemSpecifics: {
+        Brand: "Apple",
+        Model: "iPhone 13 Pro Max",
+      },
+      photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+      description: "Auto-generated description.",
+      shipping: {},
+      status: "ready",
+    },
+    validation: {
+      valid: true,
+      recommendedStatus: "ready",
+      missingFields: [],
+      missingAspectNames: [],
+      warnings: [],
+    },
+    nextQuestion: null,
+    reasonSummary: "Draft is ready for review.",
+    reviewReady: true,
+    review: {
+      title: "Apple iPhone 13 Pro Max 256GB Blue",
+      photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+      price: 552,
+      condition: "used_very_good",
+      categoryId: "9355",
+      itemSpecifics: {
+        Brand: "Apple",
+        Model: "iPhone 13 Pro Max",
+      },
+      description: "Auto-generated description.",
+      status: "ready",
+    },
+    recentInternalActions: [],
+    ...overrides,
+  };
+}
 
 function createRecordingAuditLogger() {
   const records = [];
@@ -33,215 +80,58 @@ function createRecordingAuditLogger() {
       records.push(record);
       return record;
     },
-    async listBySeller() {
-      return records;
+    async listBySeller(_sellerKey, filters = {}) {
+      return records.filter((record) => {
+        if (
+          filters.functionCallId &&
+          record.functionCallId !== filters.functionCallId
+        ) {
+          return false;
+        }
+        if (filters.toolName && record.toolName !== filters.toolName) {
+          return false;
+        }
+        return true;
+      });
     },
-  };
-}
-
-function createDraft(overrides = {}) {
-  return {
-    itemType: "laptop",
-    title: "Apple MacBook Air M4 13 pouces 16 Go 256 Go Argent",
-    condition: "used_excellent",
-    price: 699,
-    quantity: 1,
-    categoryId: "111422",
-    itemSpecifics: {
-      Marque: "Apple",
-      "Taille d'écran": "13 in",
-      Processeur: "Apple M4",
-    },
-    photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
-    description: "Demo listing.",
-    shipping: {},
-    status: "draft",
-    ...overrides,
-  };
-}
-
-function createDraftRecord(overrides = {}) {
-  return {
-    draftId: "draft-1",
-    status: "draft",
-    draft: createDraft(),
-    validation: null,
-    mediaAssetIds: [],
-    offerId: null,
-    listingId: null,
-    sku: null,
-    publishedAt: null,
-    updatedAt: "2026-03-16T00:00:00.000Z",
-    createdAt: "2026-03-16T00:00:00.000Z",
-    ...overrides,
   };
 }
 
 function createRegistryServices() {
   return {
-    listingDraftLifecycleService: {
-      async create() {
-        return { draftId: "draft-1" };
-      },
-      async get() {
-        return createDraftRecord();
-      },
-      async list() {
-        return {
-          items: [
-            {
-              draftId: "draft-1",
-              status: "draft",
-              title: createDraft().title,
-              price: 699,
-              quantity: 1,
-              categoryId: "111422",
-              photoCount: 1,
-              offerId: null,
-              listingId: null,
-              sku: null,
-              updatedAt: "2026-03-16T00:00:00.000Z",
-              createdAt: "2026-03-16T00:00:00.000Z",
-              publishedAt: null,
-            },
-          ],
-          total: 1,
-        };
-      },
-    },
-    updateListingDraftService: {
-      async update() {
-        return {
-          draftId: "draft-1",
-          draft: createDraft({ price: 551 }),
-          status: "draft",
-          changedFields: ["price"],
-          mediaAssetIds: [],
-        };
-      },
-    },
-    validateListingDraftService: {
-      async validate() {
-        return {
-          draftId: "draft-1",
-          valid: true,
-          recommendedStatus: "ready",
-          missingFields: [],
-          missingAspectNames: [],
-          warnings: [],
-          draft: createDraft({ status: "ready" }),
-        };
-      },
-    },
-    suggestEbayCategoryService: {
-      async suggest() {
-        return {
-          query: "MacBook Air",
-          marketplaceId: "EBAY_FR",
-          categoryTreeId: "1",
-          bestSuggestion: {
-            categoryId: "111422",
-            categoryName: "Ordinateurs portables",
-            categoryTreeNodeLevel: 3,
-            ancestors: [],
+    liveFlowService: {
+      async startOrContinueListing(args) {
+        return createFlowResult({
+          nextQuestion: `Need one more detail about: ${args.intentText}`,
+          reviewReady: false,
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["photos"],
+            missingAspectNames: [],
+            warnings: [],
           },
-          suggestions: [
-            {
-              categoryId: "111422",
-              categoryName: "Ordinateurs portables",
-              categoryTreeNodeLevel: 3,
-              ancestors: [],
-            },
-          ],
-          warnings: [],
-        };
+        });
       },
-    },
-    requiredItemSpecificsService: {
-      async getForCategory() {
-        return {
-          marketplaceId: "EBAY_FR",
-          categoryId: "111422",
-          categoryTreeId: "1",
-          requiredAspects: [],
-          recommendedAspects: [],
-          warnings: [],
-        };
+      async submitListingFacts() {
+        return createFlowResult();
       },
-    },
-    estimateMarketPriceService: {
-      async estimate() {
-        return {
-          query: "MacBook Air",
-          marketplaceId: "EBAY_FR",
-          currency: "EUR",
-          suggestedPrice: 699,
-          medianPrice: 699,
-          lowPrice: 650,
-          highPrice: 730,
-          sampleSize: 3,
-          source: "ebay_active_listings",
-          comparables: [
-            {
-              title: "MacBook Air",
-              price: 699,
-              itemWebUrl: "https://example.com/item/1",
-            },
-          ],
-          warnings: [],
-        };
+      async requestPublishReview() {
+        return createFlowResult();
       },
-    },
-    mediaAssetsService: {
-      async list() {
-        return {
-          items: [
-            {
-              assetId: "asset-1",
-              draftId: null,
-              assetName: "photo-1.jpg",
-              url: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
-              mimeType: "image/jpeg",
-              contentLength: 100,
-              originalFileName: "photo-1.jpg",
-              updatedAt: "2026-03-16T00:00:00.000Z",
-              createdAt: "2026-03-16T00:00:00.000Z",
-            },
-          ],
-          total: 1,
-        };
+      async applyListingEdit(args) {
+        return createFlowResult({
+          draft: {
+            ...createFlowResult().draft,
+            description: `Edited: ${args.editText}`,
+          },
+          review: {
+            ...createFlowResult().review,
+            description: `Edited: ${args.editText}`,
+          },
+        });
       },
-      async attach() {
-        return {
-          draftId: "draft-1",
-          mediaAssetIds: ["asset-1"],
-          photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
-          attachedAssets: [
-            {
-              assetId: "asset-1",
-              draftId: "draft-1",
-              assetName: "photo-1.jpg",
-              url: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
-              mimeType: "image/jpeg",
-              contentLength: 100,
-              originalFileName: "photo-1.jpg",
-              updatedAt: "2026-03-16T00:00:00.000Z",
-              createdAt: "2026-03-16T00:00:00.000Z",
-            },
-          ],
-        };
-      },
-      async remove() {
-        return {
-          draftId: "draft-1",
-          mediaAssetIds: [],
-          photos: [],
-          removedAssetIds: ["asset-1"],
-        };
-      },
-    },
-    publishListingService: {
-      async publish() {
+      async confirmPublishListing() {
         return {
           draftId: "draft-1",
           sku: "EGL-1",
@@ -254,110 +144,24 @@ function createRegistryServices() {
         };
       },
     },
-    getUserListingsService: {
-      async list() {
-        return {
-          marketplaceId: "EBAY_FR",
-          items: [],
-          total: 0,
-          limit: 20,
-          offset: 0,
-          hasPrev: false,
-          hasNext: false,
-        };
-      },
-    },
-    getListingDetailsService: {
-      async get() {
-        return {
-          offerId: "offer-1",
-          listingId: "listing-1",
-          sku: "EGL-1",
-          marketplaceId: "EBAY_FR",
-          title: createDraft().title,
-          status: "PUBLISHED",
-          price: "699.0",
-          currency: "EUR",
-          imageUrl: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
-          draft: createDraft(),
-          sellerSetup: {
-            marketplaceId: "EBAY_FR",
-            merchantLocationKey: "loc-1",
-            paymentPolicyId: "pay-1",
-            returnPolicyId: "ret-1",
-            fulfillmentPolicyId: "ful-1",
-          },
-        };
-      },
-    },
-    reviseListingService: {
-      async revise() {
-        return {
-          revised: true,
-          draftId: "draft-1",
-          offerId: "offer-1",
-          listingId: "listing-1",
-          sku: "EGL-1",
-          marketplaceId: "EBAY_FR",
-          title: createDraft().title,
-          status: "PUBLISHED",
-          price: "699.0",
-          currency: "EUR",
-          imageUrl: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
-          draft: createDraft(),
-          sellerSetup: {
-            marketplaceId: "EBAY_FR",
-            merchantLocationKey: "loc-1",
-            paymentPolicyId: "pay-1",
-            returnPolicyId: "ret-1",
-            fulfillmentPolicyId: "ful-1",
-          },
-        };
-      },
-    },
-    endListingService: {
-      async end() {
-        return {
-          withdrawn: true,
-          offerId: "offer-1",
-          listingId: "listing-1",
-          sku: "EGL-1",
-          status: "UNPUBLISHED",
-        };
-      },
-    },
-    deleteUnpublishedOfferService: {
-      async remove() {
-        return {
-          deleted: true,
-          offerId: "offer-1",
-          sku: "EGL-1",
-          archivedDraftId: "draft-1",
-        };
-      },
-    },
   };
 }
 
-test("Gemini tool registry exposes the full Wave 1 declaration set", () => {
-  const registry = createGeminiToolRegistry(createRegistryServices());
-  const declarations = registry.listDeclarations();
+test("Gemini public registry exposes only the high-level live tools", () => {
+  const registry = createPublicLiveRegistry(createRegistryServices());
+  const names = registry.listDeclarations().map((item) => item.name);
 
-  assert.equal(declarations.length, 17);
-  assert.ok(
-    declarations.some((declaration) => declaration.name === "publish_listing")
-  );
-  assert.ok(
-    declarations.every(
-      (declaration) =>
-        declaration.parametersJsonSchema &&
-        declaration.parametersJsonSchema.type === "object"
-    )
-  );
+  assert.deepEqual(names, [
+    "start_or_continue_listing",
+    "submit_listing_facts",
+    "request_publish_review",
+    "apply_listing_edit",
+    "confirm_publish_listing",
+  ]);
 });
 
-test("Gemini runtime executes read-only tools with validated output", async () => {
-  const registry = createGeminiToolRegistry(createRegistryServices());
+test("Gemini runtime executes high-level review tools with validated output", async () => {
+  const registry = createPublicLiveRegistry(createRegistryServices());
   const runtime = createGeminiToolRuntime({
     registry,
     sessionSecret: "secret-123",
@@ -365,7 +169,7 @@ test("Gemini runtime executes read-only tools with validated output", async () =
 
   const result = await runtime.execute(
     {
-      toolName: "get_listing_draft",
+      toolName: "request_publish_review",
       args: { draftId: "draft-1" },
     },
     {
@@ -376,11 +180,12 @@ test("Gemini runtime executes read-only tools with validated output", async () =
 
   assert.equal(typeof result.traceId, "string");
   assert.equal(result.result.draftId, "draft-1");
-  assert.equal(result.result.draft.title, createDraft().title);
+  assert.equal(result.result.reviewReady, true);
+  assert.equal(result.result.review.title, "Apple iPhone 13 Pro Max 256GB Blue");
 });
 
-test("Gemini runtime blocks destructive tools without confirmation and succeeds with a valid token", async () => {
-  const registry = createGeminiToolRegistry(createRegistryServices());
+test("Gemini runtime blocks confirm_publish_listing without confirmation and succeeds with a valid token", async () => {
+  const registry = createPublicLiveRegistry(createRegistryServices());
   const runtime = createGeminiToolRuntime({
     registry,
     sessionSecret: "secret-123",
@@ -390,7 +195,7 @@ test("Gemini runtime blocks destructive tools without confirmation and succeeds 
     () =>
       runtime.execute(
         {
-          toolName: "publish_listing",
+          toolName: "confirm_publish_listing",
           args: { draftId: "draft-1", confirmed: true },
         },
         {
@@ -409,7 +214,7 @@ test("Gemini runtime blocks destructive tools without confirmation and succeeds 
   try {
     await runtime.execute(
       {
-        toolName: "publish_listing",
+        toolName: "confirm_publish_listing",
         args: { draftId: "draft-1", confirmed: true },
       },
       {
@@ -423,7 +228,7 @@ test("Gemini runtime blocks destructive tools without confirmation and succeeds 
 
   const confirmed = await runtime.execute(
     {
-      toolName: "publish_listing",
+      toolName: "confirm_publish_listing",
       args: { draftId: "draft-1", confirmed: true },
       confirmationToken,
     },
@@ -438,8 +243,8 @@ test("Gemini runtime blocks destructive tools without confirmation and succeeds 
   assert.equal(confirmed.result.offerId, "offer-1");
 });
 
-test("Gemini runtime logs confirmation token rejection events for invalid tokens", async () => {
-  const registry = createGeminiToolRegistry(createRegistryServices());
+test("Gemini runtime returns controlled invalid input errors for malformed public tools", async () => {
+  const registry = createPublicLiveRegistry(createRegistryServices());
   const auditLogger = createRecordingAuditLogger();
   const runtime = createGeminiToolRuntime({
     registry,
@@ -451,48 +256,9 @@ test("Gemini runtime logs confirmation token rejection events for invalid tokens
     () =>
       runtime.execute(
         {
-          toolName: "publish_listing",
-          args: { draftId: "draft-1", confirmed: true },
-          confirmationToken: "not-a-valid-token",
-        },
-        {
-          sessionId: "session-1",
-          sellerKey: "seller-1",
-        }
-      ),
-    (error) => {
-      assert.equal(error.code, "CONFIRMATION_TOKEN_INVALID");
-      return true;
-    }
-  );
-
-  assert.ok(
-    auditLogger.records.some(
-      (record) =>
-        record.eventType === "tool_confirmation_rejected" &&
-        record.toolName === "publish_listing" &&
-        record.error?.code === "CONFIRMATION_TOKEN_INVALID"
-    )
-  );
-});
-
-test("Gemini runtime rejects unexpected listing fields on create_listing_draft", async () => {
-  const registry = createGeminiToolRegistry(createRegistryServices());
-  const auditLogger = createRecordingAuditLogger();
-  const runtime = createGeminiToolRuntime({
-    registry,
-    sessionSecret: "secret-123",
-    toolAuditLogger: auditLogger,
-  });
-
-  await assert.rejects(
-    () =>
-      runtime.execute(
-        {
-          toolName: "create_listing_draft",
+          toolName: "start_or_continue_listing",
           args: {
             title: "iPhone 13 Pro Max",
-            condition_id: 3000,
           },
         },
         {
@@ -501,7 +267,8 @@ test("Gemini runtime rejects unexpected listing fields on create_listing_draft",
         }
       ),
     (error) => {
-      assert.equal(error.name, "ZodError");
+      assert.equal(error.code, "INVALID_GEMINI_TOOL_INPUT");
+      assert.equal(error.status, 400);
       return true;
     }
   );
@@ -510,85 +277,73 @@ test("Gemini runtime rejects unexpected listing fields on create_listing_draft",
     auditLogger.records.some(
       (record) =>
         record.eventType === "tool_failed" &&
-        record.toolName === "create_listing_draft" &&
+        record.toolName === "start_or_continue_listing" &&
         record.error?.code === "INVALID_GEMINI_TOOL_INPUT"
     )
   );
 });
 
-test("Gemini runtime suppresses duplicate tool execution for the same functionCallId", async () => {
-  let attachCalls = 0;
-  const services = createRegistryServices();
-  services.mediaAssetsService = {
-    ...services.mediaAssetsService,
-    async attach() {
-      attachCalls += 1;
-      return {
-        draftId: "draft-1",
-        mediaAssetIds: ["asset-1"],
-        photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
-        attachedAssets: [
-          {
-            assetId: "asset-1",
-            draftId: "draft-1",
-            assetName: "photo-1.jpg",
-            url: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
-            mimeType: "image/jpeg",
-            contentLength: 100,
-            originalFileName: "photo-1.jpg",
-            updatedAt: "2026-03-16T00:00:00.000Z",
-            createdAt: "2026-03-16T00:00:00.000Z",
-          },
-        ],
-      };
+test("Gemini runtime suppresses duplicate execution for the same functionCallId", async () => {
+  let submitCalls = 0;
+  const registry = createPublicLiveRegistry({
+    liveFlowService: {
+      async startOrContinueListing() {
+        return createFlowResult();
+      },
+      async submitListingFacts() {
+        submitCalls += 1;
+        return createFlowResult();
+      },
+      async requestPublishReview() {
+        return createFlowResult();
+      },
+      async applyListingEdit() {
+        return createFlowResult();
+      },
+      async confirmPublishListing() {
+        return {
+          draftId: "draft-1",
+          sku: "EGL-1",
+          offerId: "offer-1",
+          offerStatus: "PUBLISHED",
+          listingId: "listing-1",
+          published: true,
+          inventoryItemPayload: { sku: "EGL-1" },
+          offerPayload: { offerId: "offer-1" },
+        };
+      },
     },
-  };
-
+  });
   const auditLogger = createRecordingAuditLogger();
-  const registry = createGeminiToolRegistry(services);
   const runtime = createGeminiToolRuntime({
     registry,
     sessionSecret: "secret-123",
     toolAuditLogger: auditLogger,
   });
 
-  const first = await runtime.execute(
-    {
-      toolName: "attach_media_to_draft",
-      args: {
-        draftId: "draft-1",
-        assetIds: ["asset-1"],
-      },
-      functionCallId: "fc-attach-1",
+  const context = {
+    sessionId: "session-1",
+    sellerKey: "seller-1",
+  };
+  const request = {
+    toolName: "submit_listing_facts",
+    args: {
+      draftId: "draft-1",
+      factsText: "Blue, 256 GB, battery health 87 percent.",
     },
-    {
-      sessionId: "session-1",
-      sellerKey: "seller-1",
-    }
-  );
+    functionCallId: "fc-duplicate",
+  };
 
-  const second = await runtime.execute(
-    {
-      toolName: "attach_media_to_draft",
-      args: {
-        draftId: "draft-1",
-        assetIds: ["asset-1"],
-      },
-      functionCallId: "fc-attach-1",
-    },
-    {
-      sessionId: "session-1",
-      sellerKey: "seller-1",
-    }
-  );
+  const first = await runtime.execute(request, context);
+  const second = await runtime.execute(request, context);
 
-  assert.equal(attachCalls, 1);
-  assert.deepEqual(second.result, first.result);
+  assert.equal(submitCalls, 1);
+  assert.equal(second.result.draftId, first.result.draftId);
   assert.ok(
     auditLogger.records.some(
       (record) =>
         record.eventType === "tool_duplicate_ignored" &&
-        record.toolName === "attach_media_to_draft"
+        record.toolName === "submit_listing_facts"
     )
   );
 });

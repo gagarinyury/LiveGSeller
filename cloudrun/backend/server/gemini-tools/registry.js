@@ -1,3 +1,8 @@
+const { createStartOrContinueListingAdapter } = require("./adapters/start-or-continue-listing");
+const { createSubmitListingFactsAdapter } = require("./adapters/submit-listing-facts");
+const { createRequestPublishReviewAdapter } = require("./adapters/request-publish-review");
+const { createApplyListingEditAdapter } = require("./adapters/apply-listing-edit");
+const { createConfirmPublishListingAdapter } = require("./adapters/confirm-publish-listing");
 const { createCreateListingDraftAdapter } = require("./adapters/create-listing-draft");
 const { createGetListingDraftAdapter } = require("./adapters/get-listing-draft");
 const { createListListingDraftsAdapter } = require("./adapters/list-listing-drafts");
@@ -16,26 +21,7 @@ const { createReviseListingAdapter } = require("./adapters/revise-listing");
 const { createEndListingAdapter } = require("./adapters/end-listing");
 const { createDeleteUnpublishedOfferAdapter } = require("./adapters/delete-unpublished-offer");
 
-function createGeminiToolRegistry(services) {
-  const adapters = [
-    createCreateListingDraftAdapter(services),
-    createGetListingDraftAdapter(services),
-    createListListingDraftsAdapter(services),
-    createUpdateListingDraftAdapter(services),
-    createValidateListingDraftAdapter(services),
-    createSuggestEbayCategoryAdapter(services),
-    createGetRequiredItemSpecificsAdapter(services),
-    createEstimateMarketPriceAdapter(services),
-    createListMediaAssetsAdapter(services),
-    createAttachMediaToDraftAdapter(services),
-    createRemoveMediaFromDraftAdapter(services),
-    createPublishListingAdapter(services),
-    createGetUserListingsAdapter(services),
-    createGetListingDetailsAdapter(services),
-    createReviseListingAdapter(services),
-    createEndListingAdapter(services),
-    createDeleteUnpublishedOfferAdapter(services),
-  ];
+function buildRegistry(adapters) {
   const byName = new Map(adapters.map((adapter) => [adapter.name, adapter]));
 
   return {
@@ -56,6 +42,40 @@ function createGeminiToolRegistry(services) {
   };
 }
 
+function createInternalActionRegistry(services) {
+  const adapters = [
+    createCreateListingDraftAdapter(services),
+    createGetListingDraftAdapter(services),
+    createListListingDraftsAdapter(services),
+    createUpdateListingDraftAdapter(services),
+    createValidateListingDraftAdapter(services),
+    createSuggestEbayCategoryAdapter(services),
+    createGetRequiredItemSpecificsAdapter(services),
+    createEstimateMarketPriceAdapter(services),
+    createListMediaAssetsAdapter(services),
+    createAttachMediaToDraftAdapter(services),
+    createRemoveMediaFromDraftAdapter(services),
+    createPublishListingAdapter(services),
+    createGetUserListingsAdapter(services),
+    createGetListingDetailsAdapter(services),
+    createReviseListingAdapter(services),
+    createEndListingAdapter(services),
+    createDeleteUnpublishedOfferAdapter(services),
+  ];
+  return buildRegistry(adapters);
+}
+
+function createPublicLiveRegistry(services) {
+  return buildRegistry([
+    createStartOrContinueListingAdapter(services),
+    createSubmitListingFactsAdapter(services),
+    createRequestPublishReviewAdapter(services),
+    createApplyListingEditAdapter(services),
+    createConfirmPublishListingAdapter(services),
+  ]);
+}
+
 module.exports = {
-  createGeminiToolRegistry,
+  createInternalActionRegistry,
+  createPublicLiveRegistry,
 };

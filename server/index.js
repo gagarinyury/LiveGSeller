@@ -61,11 +61,13 @@ const {
   createSellerContextService,
 } = require("./ebay/services/seller-context");
 const {
-  createGeminiToolRegistry,
+  createInternalActionRegistry,
+  createPublicLiveRegistry,
 } = require("./gemini-tools/registry");
 const {
   createGeminiToolRuntime,
 } = require("./gemini-tools/runtime");
+const { createLiveFlowService } = require("./gemini-tools/live-flow-service");
 const { createAuthFlow } = require("./auth-flow");
 const { createAuthAuditLogger } = require("./lib/auth-audit-log");
 const { createToolAuditLogger } = require("./lib/tool-audit-log");
@@ -224,7 +226,21 @@ const deleteUnpublishedOfferService = createDeleteUnpublishedOfferService({
   listingResolutionService,
   ebayClient,
 });
-const geminiToolRegistry = createGeminiToolRegistry({
+const agentStateMachine = createAgentStateMachine();
+const agentContextBuilder = createAgentContextBuilder({
+  listingDraftStore,
+  mediaAssetStore,
+  onboardingService,
+  requiredItemSpecificsService,
+  toolAuditLogger,
+});
+const agentPlanner = createAgentPlanner({
+  config,
+  aiClient: geminiServerClient,
+  stateMachine: agentStateMachine,
+  toolAuditLogger,
+});
+const internalActionRegistry = createInternalActionRegistry({
   deleteUnpublishedOfferService,
   endListingService,
   estimateMarketPriceService,
@@ -239,23 +255,24 @@ const geminiToolRegistry = createGeminiToolRegistry({
   updateListingDraftService,
   validateListingDraftService,
 });
+const liveFlowService = createLiveFlowService({
+  agentContextBuilder,
+  agentPlanner,
+  agentStateMachine,
+  getListingDetailsService,
+  getUserListingsService,
+  internalActionRegistry,
+  listingDraftLifecycleService,
+  publishListingService,
+  updateListingDraftService,
+  validateListingDraftService,
+});
+const geminiToolRegistry = createPublicLiveRegistry({
+  liveFlowService,
+});
 const geminiToolRuntime = createGeminiToolRuntime({
   registry: geminiToolRegistry,
   sessionSecret: config.session.secret,
-  toolAuditLogger,
-});
-const agentStateMachine = createAgentStateMachine();
-const agentContextBuilder = createAgentContextBuilder({
-  listingDraftStore,
-  mediaAssetStore,
-  onboardingService,
-  requiredItemSpecificsService,
-  toolAuditLogger,
-});
-const agentPlanner = createAgentPlanner({
-  config,
-  aiClient: geminiServerClient,
-  stateMachine: agentStateMachine,
   toolAuditLogger,
 });
 const authFlow = createAuthFlow({

@@ -1,5 +1,7 @@
 require("dotenv-flow").config();
 
+const fs = require("node:fs");
+const path = require("node:path");
 const express = require("express");
 const EbayAuthToken = require("ebay-oauth-nodejs-client");
 const { GoogleGenAI } = require("@google/genai");
@@ -59,11 +61,13 @@ const {
   createSellerContextService,
 } = require("./ebay/services/seller-context");
 const {
-  createGeminiToolRegistry,
+  createInternalActionRegistry,
+  createPublicLiveRegistry,
 } = require("./gemini-tools/registry");
 const {
   createGeminiToolRuntime,
 } = require("./gemini-tools/runtime");
+const { createLiveFlowService } = require("./gemini-tools/live-flow-service");
 const { createAuthFlow } = require("./auth-flow");
 const { createAuthAuditLogger } = require("./lib/auth-audit-log");
 const { createToolAuditLogger } = require("./lib/tool-audit-log");
@@ -95,6 +99,9 @@ const {
 const config = getConfig();
 const app = express();
 app.set("etag", false);
+const frontendBuildDir = path.resolve(process.cwd(), "build");
+const frontendIndexPath = path.join(frontendBuildDir, "index.html");
+const hasFrontendBuild = fs.existsSync(frontendIndexPath);
 const sessionManager = createSessionManager(config);
 const ebayAuthToken = new EbayAuthToken({
   clientId: config.ebay.clientId,
@@ -219,7 +226,21 @@ const deleteUnpublishedOfferService = createDeleteUnpublishedOfferService({
   listingResolutionService,
   ebayClient,
 });
-const geminiToolRegistry = createGeminiToolRegistry({
+const agentStateMachine = createAgentStateMachine();
+const agentContextBuilder = createAgentContextBuilder({
+  listingDraftStore,
+  mediaAssetStore,
+  onboardingService,
+  requiredItemSpecificsService,
+  toolAuditLogger,
+});
+const agentPlanner = createAgentPlanner({
+  config,
+  aiClient: geminiServerClient,
+  stateMachine: agentStateMachine,
+  toolAuditLogger,
+});
+const internalActionRegistry = createInternalActionRegistry({
   deleteUnpublishedOfferService,
   endListingService,
   estimateMarketPriceService,
@@ -234,23 +255,24 @@ const geminiToolRegistry = createGeminiToolRegistry({
   updateListingDraftService,
   validateListingDraftService,
 });
+const liveFlowService = createLiveFlowService({
+  agentContextBuilder,
+  agentPlanner,
+  agentStateMachine,
+  getListingDetailsService,
+  getUserListingsService,
+  internalActionRegistry,
+  listingDraftLifecycleService,
+  publishListingService,
+  updateListingDraftService,
+  validateListingDraftService,
+});
+const geminiToolRegistry = createPublicLiveRegistry({
+  liveFlowService,
+});
 const geminiToolRuntime = createGeminiToolRuntime({
   registry: geminiToolRegistry,
   sessionSecret: config.session.secret,
-  toolAuditLogger,
-});
-const agentStateMachine = createAgentStateMachine();
-const agentContextBuilder = createAgentContextBuilder({
-  listingDraftStore,
-  mediaAssetStore,
-  onboardingService,
-  requiredItemSpecificsService,
-  toolAuditLogger,
-});
-const agentPlanner = createAgentPlanner({
-  config,
-  aiClient: geminiServerClient,
-  stateMachine: agentStateMachine,
   toolAuditLogger,
 });
 const authFlow = createAuthFlow({
@@ -274,10 +296,6 @@ app.use((req, res, next) => {
     return res.sendStatus(204);
   }
   return next();
-});
-
-app.get("/", (_req, res) => {
-  res.type("html").send(renderHome(config));
 });
 
 app.get("/privacy", (_req, res) => {
@@ -427,6 +445,30 @@ app.post("/api/gemini/session", async (req, res) => {
   }
 });
 
+if (hasFrontendBuild) {
+  app.use(
+    express.static(frontendBuildDir, {
+      etag: false,
+      index: false,
+    })
+  );
+
+  app.get("/", (_req, res) => {
+    res.sendFile(frontendIndexPath);
+  });
+
+  app.get(
+    /^\/(?!api(?:\/|$)|auth(?:\/|$)|media(?:\/|$)|privacy$|terms$).*/,
+    (_req, res) => {
+      res.sendFile(frontendIndexPath);
+    }
+  );
+} else {
+  app.get("/", (_req, res) => {
+    res.type("html").send(renderHome(config));
+  });
+}
+
 app.listen(config.port, () => {
   console.log(
     JSON.stringify(
@@ -437,6 +479,7 @@ app.listen(config.port, () => {
         callbackUrl: config.callbackUrl,
         environment: config.ebay.environment,
         storageDriver: config.storage.driver,
+        hasFrontendBuild,
       },
       null,
       2

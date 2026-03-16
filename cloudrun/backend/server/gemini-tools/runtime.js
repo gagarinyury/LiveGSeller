@@ -218,6 +218,15 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
       try {
         parsedArgs = adapter.parseInput(args || {});
       } catch (error) {
+        const normalizedInputError =
+          error instanceof ZodError
+            ? new AppError({
+                status: 400,
+                code: "INVALID_GEMINI_TOOL_INPUT",
+                message: "Gemini tool input did not match the declared schema.",
+                details: error.flatten(),
+              })
+            : error;
         await auditLogger.record({
           traceId,
           sessionId: context.sessionId,
@@ -234,12 +243,12 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
                   message: "Gemini tool input did not match the declared schema.",
                   details: error.flatten(),
                 }
-              : error,
+              : normalizedInputError,
           payload: {
             rawArgs: args || {},
           },
         });
-        throw error;
+        throw normalizedInputError;
       }
 
       await auditLogger.record({

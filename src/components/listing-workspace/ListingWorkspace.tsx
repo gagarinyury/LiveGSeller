@@ -92,14 +92,7 @@ type ToolResponseOutcome =
     }
   | { kind: "error"; traceId?: string | null; error: GeminiToolExecutionError };
 
-const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools are connected. Backend validation and backend planning are authoritative. create_listing_draft is creation-only: do not put listing fields in its args. Put listing content changes into update_listing_draft patches. Act aggressively by using safe backend tools before asking questions. Ask only for fields that are still genuinely missing. When the UI says the draft is ready, tell the user they can publish or edit it. For publish_listing, revise_listing, end_listing, and delete_unpublished_offer, explain the action and wait for explicit on-screen confirmation before assuming the action completed.`;
-
-const DESTRUCTIVE_TOOL_NAMES = new Set([
-  "publish_listing",
-  "revise_listing",
-  "end_listing",
-  "delete_unpublished_offer",
-]);
+const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools and backend planning are authoritative. Use only these high-level tools: start_or_continue_listing, submit_listing_facts, request_publish_review, apply_listing_edit, and confirm_publish_listing. Do not try to manage low-level draft lifecycle yourself. After the user starts a listing, act aggressively by using the high-level tools so the backend can normalize facts, run safe actions, and ask only for genuinely missing information. When the UI says the draft is ready, tell the user: "Your draft is ready. You can publish it or edit it." Never assume a publish completed until the on-screen confirmation flow succeeds.`;
 
 function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
   if (!result || typeof result !== "object") {
@@ -127,6 +120,26 @@ function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
 }
 
 function pickValidation(result: any): WorkspaceValidation | null {
+  if (
+    result &&
+    typeof result === "object" &&
+    result.validation &&
+    typeof result.validation === "object"
+  ) {
+    return {
+      valid: Boolean(result.validation.valid),
+      recommendedStatus: result.validation.recommendedStatus,
+      missingFields: Array.isArray(result.validation.missingFields)
+        ? result.validation.missingFields
+        : [],
+      missingAspectNames: Array.isArray(result.validation.missingAspectNames)
+        ? result.validation.missingAspectNames
+        : [],
+      warnings: Array.isArray(result.validation.warnings)
+        ? result.validation.warnings
+        : [],
+    };
+  }
   if (!result || typeof result !== "object" || typeof result.valid !== "boolean") {
     return null;
   }
@@ -163,10 +176,6 @@ function buildFunctionResponse(
 
 function createCacheBust() {
   return `${Date.now()}`;
-}
-
-function isNonEmptyObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && Object.keys(value).length > 0);
 }
 
 function isReviewReady(
@@ -209,16 +218,12 @@ function ListingWorkspaceComponent({
     PendingConfirmation[]
   >([]);
   const handledCapturedAssetIdsRef = useRef<Set<string>>(new Set());
-  const plannerToolFingerprintRef = useRef<string | null>(null);
-  const plannerPatchFingerprintRef = useRef<string | null>(null);
   const plannerGuidanceFingerprintRef = useRef<string | null>(null);
 
   const activePendingConfirmation = pendingConfirmations[0] || null;
   const agent = useAgentOrchestrator({
     client,
     currentDraftId: currentDraft?.draftId || null,
-    latestToolName: lastToolName,
-    latestToolResult: lastToolResult,
   });
   const toolCount = useMemo(() => {
     const declarations = toolDeclarations
@@ -312,7 +317,38 @@ function ListingWorkspaceComponent({
     if (toolName === "publish_listing" && result?.offerId) {
       setListingDetails(result);
     }
+    if (toolName === "confirm_publish_listing" && result?.offerId) {
+      setListingDetails(result);
+    }
   }, []);
+
+  const executeDirectToolRoute = useCallback(
+    async (
+      path: string,
+      method: "GET" | "POST",
+      payload?: Record<string, unknown>
+    ) => {
+      const response = await fetch(`${BACKEND_URL}${path}`, {
+        method,
+        credentials: "include",
+        headers:
+          method === "POST"
+            ? {
+                "content-type": "application/json",
+              }
+            : undefined,
+        body: method === "POST" ? JSON.stringify(payload || {}) : undefined,
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          body.message || `Tool route request failed with status ${response.status}`
+        );
+      }
+      return body;
+    },
+    []
+  );
 
   useEffect(() => {
     if (!reviewReady && currentDraft?.draftId && dismissedReviewDraftId === currentDraft.draftId) {
@@ -548,10 +584,28 @@ function ListingWorkspaceComponent({
     ]);
 
     void (async () => {
-      const outcome = await runBackendTool("attach_media_to_draft", {
-        draftId,
-        assetIds: nextAttachableIds,
-      });
+      let outcome:
+        | { kind: "success" }
+        | { kind: "error"; error: { message: string } };
+      try {
+        const result = await executeDirectToolRoute(
+          "/api/tools/attach-media-to-draft",
+          "POST",
+          {
+            draftId,
+            assetIds: nextAttachableIds,
+          }
+        );
+        applyToolResult("attach_media_to_draft", result);
+        outcome = { kind: "success" };
+      } catch (error) {
+        outcome = {
+          kind: "error",
+          error: {
+            message: error instanceof Error ? error.message : String(error),
+          },
+        };
+      }
 
       if (cancelled) {
         return;
@@ -577,49 +631,7 @@ function ListingWorkspaceComponent({
     return () => {
       cancelled = true;
     };
-  }, [attachedAssetIds, capturedAssets, currentDraft?.draftId, runBackendTool]);
-
-  useEffect(() => {
-    const plannerPatch = agent.plannerOutput?.draftPatch;
-    if (!currentDraft?.draftId || !isNonEmptyObject(plannerPatch)) {
-      return;
-    }
-
-    const fingerprint = JSON.stringify({
-      draftId: currentDraft.draftId,
-      patch: plannerPatch,
-    });
-    if (fingerprint === plannerPatchFingerprintRef.current) {
-      return;
-    }
-    plannerPatchFingerprintRef.current = fingerprint;
-
-    void runBackendTool("update_listing_draft", {
-      draftId: currentDraft.draftId,
-      patch: plannerPatch,
-    });
-  }, [agent.plannerOutput?.draftPatch, currentDraft?.draftId, runBackendTool]);
-
-  useEffect(() => {
-    const toolIntent = agent.plannerOutput?.toolIntent;
-    if (!toolIntent || DESTRUCTIVE_TOOL_NAMES.has(toolIntent.toolName)) {
-      return;
-    }
-    if (
-      toolIntent.toolName === "create_listing_draft" &&
-      currentDraft?.draftId
-    ) {
-      return;
-    }
-
-    const fingerprint = JSON.stringify(toolIntent);
-    if (fingerprint === plannerToolFingerprintRef.current) {
-      return;
-    }
-    plannerToolFingerprintRef.current = fingerprint;
-
-    void runBackendTool(toolIntent.toolName, toolIntent.args || {});
-  }, [agent.plannerOutput?.toolIntent, currentDraft?.draftId, runBackendTool]);
+  }, [applyToolResult, attachedAssetIds, capturedAssets, currentDraft?.draftId, executeDirectToolRoute]);
 
   useEffect(() => {
     if (activePendingConfirmation) {
@@ -631,10 +643,10 @@ function ListingWorkspaceComponent({
       guidance =
         'Tell the user: "Your draft is ready. You can publish it or edit it."';
     } else if (
-      agent.plannerOutput?.nextQuestion &&
-      !agent.plannerOutput?.toolIntent
+      typeof lastToolResult?.nextQuestion === "string" &&
+      lastToolResult.nextQuestion.trim()
     ) {
-      guidance = `Ask the user exactly this next question and wait for the answer: ${agent.plannerOutput.nextQuestion}`;
+      guidance = `Ask the user exactly this next question and wait for the answer: ${lastToolResult.nextQuestion}`;
     }
 
     if (!guidance) {
@@ -658,10 +670,9 @@ function ListingWorkspaceComponent({
     ]);
   }, [
     activePendingConfirmation,
-    agent.plannerOutput?.nextQuestion,
-    agent.plannerOutput?.toolIntent,
     client,
     currentDraft?.draftId,
+    lastToolResult?.nextQuestion,
     reviewVisible,
   ]);
 
@@ -771,11 +782,11 @@ function ListingWorkspaceComponent({
       return;
     }
 
-    await runManualToolAction(
-      activePendingConfirmation.toolName,
-      activePendingConfirmation.args,
-      activePendingConfirmation.confirmationToken
-    );
+      await runManualToolAction(
+        activePendingConfirmation.toolName,
+        activePendingConfirmation.args,
+        activePendingConfirmation.confirmationToken
+      );
   }, [activePendingConfirmation, resolveFunctionCall, runManualToolAction]);
 
   const handleRejectAction = useCallback(() => {
@@ -831,7 +842,7 @@ function ListingWorkspaceComponent({
     if (!currentDraft?.draftId) {
       return;
     }
-    void runManualToolAction("publish_listing", {
+    void runManualToolAction("confirm_publish_listing", {
       draftId: currentDraft.draftId,
       confirmed: true,
     });
@@ -856,10 +867,28 @@ function ListingWorkspaceComponent({
       }
 
       setMediaActionBusyIds((previous) => [...new Set([...previous, assetId])]);
-      const outcome = await runBackendTool("remove_media_from_draft", {
-        draftId: currentDraft.draftId,
-        assetIds: [assetId],
-      });
+      let outcome:
+        | { kind: "success" }
+        | { kind: "error"; error: { message: string } };
+      try {
+        const result = await executeDirectToolRoute(
+          "/api/tools/remove-media-from-draft",
+          "POST",
+          {
+            draftId: currentDraft.draftId,
+            assetIds: [assetId],
+          }
+        );
+        applyToolResult("remove_media_from_draft", result);
+        outcome = { kind: "success" };
+      } catch (error) {
+        outcome = {
+          kind: "error",
+          error: {
+            message: error instanceof Error ? error.message : String(error),
+          },
+        };
+      }
       setMediaActionBusyIds((previous) =>
         previous.filter((value) => value !== assetId)
       );
@@ -872,7 +901,7 @@ function ListingWorkspaceComponent({
       handledCapturedAssetIdsRef.current.add(assetId);
       setMediaActionError(null);
     },
-    [currentDraft?.draftId, runBackendTool]
+    [applyToolResult, currentDraft?.draftId, executeDirectToolRoute]
   );
 
   return (
@@ -1126,7 +1155,7 @@ function ListingWorkspaceComponent({
             </ul>
           ) : (
             <p className="listing-workspace__muted">
-              Listings will appear after `get_user_listings`.
+              Seller listings will appear once the backend refreshes them.
             </p>
           )}
         </article>

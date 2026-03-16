@@ -16,6 +16,7 @@ jest.mock("../../contexts/LiveAPIContext", () => ({
 
 jest.mock("../../hooks/use-agent-orchestrator", () => ({
   useAgentOrchestrator: (...args: any[]) => mockUseAgentOrchestrator(...args),
+  BACKEND_PLANNER_PREFIX: "[BACKEND_PLANNER]",
 }));
 
 type HandlerMap = Record<string, (...args: any[]) => void>;
@@ -74,7 +75,7 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
-test("loads Gemini tool declarations into live config", async () => {
+test("loads only the public live Gemini tool declarations into config", async () => {
   (global.fetch as jest.Mock).mockResolvedValueOnce({
     ok: true,
     json: async () => ({
@@ -83,8 +84,13 @@ test("loads Gemini tool declarations into live config", async () => {
         {
           functionDeclarations: [
             {
-              name: "get_user_listings",
-              description: "List listings",
+              name: "start_or_continue_listing",
+              description: "Start or continue listing",
+              parametersJsonSchema: { type: "object", properties: {} },
+            },
+            {
+              name: "submit_listing_facts",
+              description: "Submit listing facts",
               parametersJsonSchema: { type: "object", properties: {} },
             },
           ],
@@ -104,16 +110,19 @@ test("loads Gemini tool declarations into live config", async () => {
     {
       functionDeclarations: [
         expect.objectContaining({
-          name: "get_user_listings",
+          name: "start_or_continue_listing",
+        }),
+        expect.objectContaining({
+          name: "submit_listing_facts",
         }),
       ],
     },
   ]);
-  expect(config.systemInstruction.parts[0].text).toMatch(/Backend tools are connected/i);
-  expect(screen.getByText(/1 Gemini tools loaded/i)).toBeInTheDocument();
+  expect(config.systemInstruction.parts[0].text).toMatch(/Use only these high-level tools/i);
+  expect(screen.getByText(/2 Gemini tools loaded/i)).toBeInTheDocument();
 });
 
-test("executes read-only tool calls and returns tool responses to Gemini", async () => {
+test("executes a public review tool call and returns the tool response to Gemini", async () => {
   (global.fetch as jest.Mock)
     .mockResolvedValueOnce({
       ok: true,
@@ -123,8 +132,8 @@ test("executes read-only tool calls and returns tool responses to Gemini", async
           {
             functionDeclarations: [
               {
-                name: "get_user_listings",
-                description: "List listings",
+                name: "request_publish_review",
+                description: "Request publish review",
                 parametersJsonSchema: { type: "object", properties: {} },
               },
             ],
@@ -136,23 +145,47 @@ test("executes read-only tool calls and returns tool responses to Gemini", async
       ok: true,
       json: async () => ({
         ok: true,
-        toolName: "get_user_listings",
+        toolName: "request_publish_review",
         result: {
-          marketplaceId: "EBAY_FR",
-          items: [
-            {
-              offerId: "offer-1",
-              title: "MacBook Air",
-              status: "PUBLISHED",
-              price: "551.0",
-              currency: "EUR",
+          draftId: "draft-1",
+          draft: {
+            itemType: "phone",
+            title: "iPhone 13 Pro Max",
+            condition: "used_very_good",
+            price: 552,
+            quantity: 1,
+            categoryId: "9355",
+            itemSpecifics: {
+              Brand: "Apple",
             },
-          ],
-          total: 1,
-          limit: 20,
-          offset: 0,
-          hasPrev: false,
-          hasNext: false,
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            description: "Auto-generated description.",
+            shipping: {},
+            status: "ready",
+          },
+          validation: {
+            valid: true,
+            recommendedStatus: "ready",
+            missingFields: [],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          nextQuestion: null,
+          reasonSummary: "Draft ready.",
+          reviewReady: true,
+          review: {
+            title: "iPhone 13 Pro Max",
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            price: 552,
+            condition: "used_very_good",
+            categoryId: "9355",
+            itemSpecifics: {
+              Brand: "Apple",
+            },
+            description: "Auto-generated description.",
+            status: "ready",
+          },
+          recentInternalActions: [],
         },
       }),
     });
@@ -167,8 +200,8 @@ test("executes read-only tool calls and returns tool responses to Gemini", async
     functionCalls: [
       {
         id: "fc-1",
-        name: "get_user_listings",
-        args: {},
+        name: "request_publish_review",
+        args: { draftId: "draft-1" },
       },
     ],
   });
@@ -178,11 +211,11 @@ test("executes read-only tool calls and returns tool responses to Gemini", async
       functionResponses: [
         {
           id: "fc-1",
-          name: "get_user_listings",
+          name: "request_publish_review",
           response: {
             output: expect.objectContaining({
-              marketplaceId: "EBAY_FR",
-              total: 1,
+              draftId: "draft-1",
+              reviewReady: true,
             }),
           },
         },
@@ -190,10 +223,11 @@ test("executes read-only tool calls and returns tool responses to Gemini", async
     });
   });
 
-  expect(screen.getByText(/MacBook Air · PUBLISHED/i)).toBeInTheDocument();
+  expect(await screen.findByText(/Your draft is ready/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/iPhone 13 Pro Max/i).length).toBeGreaterThan(0);
 });
 
-test("shows confirmation UI for destructive tools and supports reject/confirm", async () => {
+test("shows confirmation UI for confirm_publish_listing and supports reject/confirm", async () => {
   (global.fetch as jest.Mock)
     .mockResolvedValueOnce({
       ok: true,
@@ -203,8 +237,8 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
           {
             functionDeclarations: [
               {
-                name: "publish_listing",
-                description: "Publish listing",
+                name: "confirm_publish_listing",
+                description: "Confirm publish listing",
                 parametersJsonSchema: { type: "object", properties: {} },
               },
             ],
@@ -223,7 +257,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
           confirmationToken: "confirm-1",
           confirmationSummary: {
             title: "Publish listing",
-            summary: "Publish draft draft-1 to eBay",
+            summary: "This will publish the current eBay draft.",
             args: { draftId: "draft-1", confirmed: true },
           },
         },
@@ -240,7 +274,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
     functionCalls: [
       {
         id: "fc-2",
-        name: "publish_listing",
+        name: "confirm_publish_listing",
         args: { draftId: "draft-1", confirmed: true },
       },
     ],
@@ -254,7 +288,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
       functionResponses: [
         {
           id: "fc-2",
-          name: "publish_listing",
+          name: "confirm_publish_listing",
           response: {
             output: expect.objectContaining({
               cancelled: true,
@@ -277,7 +311,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
         confirmationToken: "confirm-2",
         confirmationSummary: {
           title: "Publish listing",
-          summary: "Publish draft draft-1 to eBay",
+          summary: "This will publish the current eBay draft.",
           args: { draftId: "draft-1", confirmed: true },
         },
       },
@@ -287,7 +321,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
     ok: true,
     json: async () => ({
       ok: true,
-      toolName: "publish_listing",
+      toolName: "confirm_publish_listing",
       result: {
         draftId: "draft-1",
         offerId: "offer-1",
@@ -305,7 +339,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
     functionCalls: [
       {
         id: "fc-3",
-        name: "publish_listing",
+        name: "confirm_publish_listing",
         args: { draftId: "draft-1", confirmed: true },
       },
     ],
@@ -319,7 +353,7 @@ test("shows confirmation UI for destructive tools and supports reject/confirm", 
       functionResponses: [
         {
           id: "fc-3",
-          name: "publish_listing",
+          name: "confirm_publish_listing",
           response: {
             output: expect.objectContaining({
               published: true,
@@ -363,7 +397,7 @@ test("surfaces captured assets immediately in the workspace", async () => {
   expect(await screen.findByText(/listing-photo-1\.jpg/i)).toBeInTheDocument();
 });
 
-test("shows a publish-ready review card with photos and supports manual publish/edit actions", async () => {
+test("shows a publish-ready review card and supports manual publish/edit actions", async () => {
   mockUseAgentOrchestrator.mockReturnValue({
     traceId: "trace-1",
     traceEvents: [],
@@ -394,14 +428,9 @@ test("shows a publish-ready review card with photos and supports manual publish/
       ok: true,
       json: async () => ({
         ok: true,
-        toolName: "validate_listing_draft",
+        toolName: "request_publish_review",
         result: {
           draftId: "draft-1",
-          valid: true,
-          recommendedStatus: "ready",
-          missingFields: [],
-          missingAspectNames: [],
-          warnings: [],
           draft: {
             itemType: "phone",
             title: "iPhone 13 Pro Max",
@@ -418,6 +447,30 @@ test("shows a publish-ready review card with photos and supports manual publish/
             shipping: {},
             status: "ready",
           },
+          validation: {
+            valid: true,
+            recommendedStatus: "ready",
+            missingFields: [],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          nextQuestion: null,
+          reasonSummary: "Draft ready.",
+          reviewReady: true,
+          review: {
+            title: "iPhone 13 Pro Max",
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            price: 552,
+            condition: "used_excellent",
+            categoryId: "9355",
+            itemSpecifics: {
+              Brand: "Apple",
+              Model: "iPhone 13 Pro Max",
+            },
+            description: "Auto-generated description.",
+            status: "ready",
+          },
+          recentInternalActions: [],
         },
       }),
     })
@@ -432,7 +485,7 @@ test("shows a publish-ready review card with photos and supports manual publish/
           confirmationToken: "confirm-review",
           confirmationSummary: {
             title: "Publish listing",
-            summary: "Publish draft draft-1 to eBay",
+            summary: "This will publish the current eBay draft.",
             args: { draftId: "draft-1", confirmed: true },
           },
         },
@@ -449,7 +502,7 @@ test("shows a publish-ready review card with photos and supports manual publish/
     functionCalls: [
       {
         id: "fc-ready",
-        name: "validate_listing_draft",
+        name: "request_publish_review",
         args: { draftId: "draft-1" },
       },
     ],
