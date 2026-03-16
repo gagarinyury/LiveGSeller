@@ -260,6 +260,7 @@ const authFlow = createAuthFlow({
   ebayAuthToken,
   authAuditLogger,
 });
+const { requireConnectedSession } = authFlow;
 
 app.use(express.json());
 
