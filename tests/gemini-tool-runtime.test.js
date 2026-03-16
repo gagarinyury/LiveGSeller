@@ -336,6 +336,63 @@ test("Gemini runtime normalizes fallback intentText aliases for start_or_continu
   );
 });
 
+test("Gemini runtime synthesizes a continuation intent when start_or_continue_listing only has draftId", async () => {
+  let receivedArgs = null;
+  const registry = createPublicLiveRegistry({
+    liveFlowService: {
+      ...createRegistryServices().liveFlowService,
+      async startOrContinueListing(args) {
+        receivedArgs = args;
+        return createFlowResult({
+          draftId: args.draftId,
+          reviewReady: false,
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["photos"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+        });
+      },
+    },
+  });
+  const auditLogger = createRecordingAuditLogger();
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  await runtime.execute(
+    {
+      toolName: "start_or_continue_listing",
+      args: {
+        draftId: "draft-legacy",
+        keepCurrentPhotos: true,
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.deepEqual(receivedArgs, {
+    draftId: "draft-legacy",
+    intentText: "Continue this draft.",
+  });
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_input_validated" &&
+        record.toolName === "start_or_continue_listing" &&
+        record.payload?.normalizedArgs?.draftId === "draft-legacy" &&
+        record.payload?.normalizedArgs?.intentText === "Continue this draft."
+    )
+  );
+});
+
 test("Gemini runtime normalizes facts aliases for submit_listing_facts", async () => {
   let receivedFacts = null;
   let receivedStructuredFacts = null;

@@ -10,6 +10,13 @@ const ALLOWED_CONDITION_VALUES = [
   "for_parts",
 ];
 
+const LEGACY_CONDITION_MAP = {
+  LIKE_NEW: "used_excellent",
+  VERY_GOOD: "used_very_good",
+  GOOD: "used_good",
+  ACCEPTABLE: "used_fair",
+};
+
 function uniqueStrings(values) {
   return [...new Set((values || []).filter((value) => typeof value === "string" && value.trim()))];
 }
@@ -74,28 +81,33 @@ function buildAllowedNextTools(summary, latestUserMessage = "") {
   return uniqueStrings(allowed);
 }
 
-function ensureConditionIsCanonical(condition) {
+function normalizeCondition(condition) {
   if (!condition) {
-    return;
+    return null;
   }
-  if (!ALLOWED_CONDITION_VALUES.includes(condition)) {
-    throw new AppError({
-      status: 400,
-      code: "UNSUPPORTED_LISTING_CONDITION",
-      message:
-        "Planner and state machine only accept canonical listing condition values.",
-      details: {
-        condition,
-        supportedConditions: ALLOWED_CONDITION_VALUES,
-      },
-    });
+  if (ALLOWED_CONDITION_VALUES.includes(condition)) {
+    return condition;
   }
+  const mapped = LEGACY_CONDITION_MAP[String(condition).trim().toUpperCase()] || null;
+  if (mapped && ALLOWED_CONDITION_VALUES.includes(mapped)) {
+    return mapped;
+  }
+  throw new AppError({
+    status: 400,
+    code: "UNSUPPORTED_LISTING_CONDITION",
+    message:
+      "Planner and state machine only accept canonical listing condition values.",
+    details: {
+      condition,
+      supportedConditions: ALLOWED_CONDITION_VALUES,
+    },
+  });
 }
 
 function createAgentStateMachine() {
   function summarize(input) {
     const draft = input.draft || {};
-    ensureConditionIsCanonical(draft.condition);
+    const canonicalCondition = normalizeCondition(draft.condition);
 
     const validation = {
       valid: Boolean(input.validation?.valid),
@@ -110,7 +122,7 @@ function createAgentStateMachine() {
       knownFacts: {
         title: draft.title || null,
         categoryId: draft.categoryId || null,
-        condition: draft.condition || null,
+        condition: canonicalCondition,
         price:
           typeof draft.price === "number" && Number.isFinite(draft.price)
             ? draft.price

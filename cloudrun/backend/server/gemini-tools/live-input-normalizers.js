@@ -89,10 +89,15 @@ function normalizeStartOrContinueListingArgs(rawArgs) {
     args.query,
     args.utterance,
   ]);
+  const draftId = pickFirstNonEmptyString([args.draftId]);
 
   return {
-    ...args,
-    ...(intentText ? { intentText } : {}),
+    ...(draftId ? { draftId } : {}),
+    ...(intentText
+      ? { intentText }
+      : draftId
+        ? { intentText: "Continue this draft." }
+        : {}),
   };
 }
 

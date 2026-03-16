@@ -140,3 +140,82 @@ Operational interpretation:
 - if the assistant claims a tool ran, verify it in `agent_audit_event`
 - if login succeeded but the app still fails to load, inspect request logs for `/api/onboarding/status`
 - the current known post-OAuth failure point is account-specific onboarding/bootstrap, not the old split-origin cookie loss
+
+## Live Agent Publish Runbook
+
+Use this runbook when the goal is to prove that the live agent itself can complete a listing and reach publish, without falling back to direct backend tool calls.
+
+Scope:
+
+- use one persistent live session only
+- do not restart the page or the CLI harness between turns unless the live session closes
+- do not switch to direct `/api/tools/*` calls mid-run unless the goal changes from live-agent validation to backend debugging
+
+Recommended harness:
+
+- local CLI harness: [scripts/live-cli.js](/Users/yurygagarin/code/EbayGemini/scripts/live-cli.js)
+- command:
+
+```bash
+APP_SESSION_SECRET=... \
+node /Users/yurygagarin/code/EbayGemini/scripts/live-cli.js \
+  --session-id <connected-session-id> \
+  --interactive
+```
+
+Current live-agent contract:
+
+- the live model should only call:
+  - `start_or_continue_listing`
+  - `submit_listing_facts`
+  - `request_publish_review`
+  - `apply_listing_edit`
+  - `confirm_publish_listing`
+- low-level tools such as draft update, validation, publish, media attach, category lookup, and required specifics stay backend-internal
+
+Minimal publish script:
+
+1. Start with an explicit draft-creation intent.
+   Example:
+   `I want to sell an Apple iPhone 15 Pro. Create the draft.`
+2. Immediately provide all core facts in one turn.
+   Example:
+   `Brand Apple. Model iPhone 15 Pro. Color Silver. Storage capacity 256GB. Price 500 euros. Condition used excellent. Battery health 85 percent. Include that a screen protector is included and there is no warranty.`
+3. If the agent asks for photos, reply with a direct instruction to use the available photos for the draft.
+4. If the agent asks follow-up questions, answer only the concrete missing field it asked for.
+5. Ask for review explicitly:
+   `Show me the publish review.`
+6. If review is ready, ask for publish:
+   `Publish it.`
+
+What success looks like:
+
+- backend logs show real high-level tool calls, not just spoken narration
+- the live session reaches review state with `reviewReady=true`
+- the agent says:
+  `Your draft is ready. You can publish it or edit it.`
+- publish completes through `confirm_publish_listing`
+
+What does not count as success:
+
+- the model only says it is creating a draft, but there is no `live_tool_call_received`
+- the session closes before any backend tool call
+- publish succeeds only because a human bypassed the live agent with direct `/api/tools/*` requests
+
+Known live-agent blockers as of 2026-03-16:
+
+- category `9355` on `EBAY_FR` requires these item specifics at publish time:
+  - `Marque`
+  - `Modèle`
+  - `Couleur`
+  - `Capacité de stockage`
+- backend validation can still report `ready` too early if required category specifics are not fed into validation
+- some live sessions still close before the first tool call with reasons like:
+  - `Operation is not implemented, or supported, or enabled.`
+  - `Internal error occurred.`
+
+Operational rule during live testing:
+
+- trust backend audit, not model narration
+- if the model claims it used a tool, confirm it in `agent_audit_event`
+- if the live session dies before any tool call, treat that as a live-session failure, not a backend publish failure

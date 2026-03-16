@@ -159,6 +159,30 @@ function pickStructuredPrice(price) {
   return null;
 }
 
+function normalizeItemSpecificKey(key) {
+  const normalized = sanitizeText(key).toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+
+  const aliases = {
+    brand: "Marque",
+    marque: "Marque",
+    model: "Modèle",
+    modele: "Modèle",
+    "modèle": "Modèle",
+    color: "Couleur",
+    colour: "Couleur",
+    couleur: "Couleur",
+    storage: "Capacité de stockage",
+    "storage capacity": "Capacité de stockage",
+    storagecapacity: "Capacité de stockage",
+    "capacité de stockage": "Capacité de stockage",
+  };
+
+  return aliases[normalized] || sanitizeText(key);
+}
+
 function buildDraftPatchFromStructuredFacts(facts, allowedConditionValues = []) {
   if (!facts || typeof facts !== "object" || Array.isArray(facts)) {
     return {};
@@ -190,7 +214,11 @@ function buildDraftPatchFromStructuredFacts(facts, allowedConditionValues = []) 
     patch.price = price;
   }
   if (facts.itemSpecifics && typeof facts.itemSpecifics === "object") {
-    patch.itemSpecifics = { ...facts.itemSpecifics };
+    patch.itemSpecifics = Object.fromEntries(
+      Object.entries(facts.itemSpecifics)
+        .map(([key, value]) => [normalizeItemSpecificKey(key), value])
+        .filter(([key]) => typeof key === "string" && key.length > 0)
+    );
   }
 
   return patch;

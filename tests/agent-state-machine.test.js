@@ -105,7 +105,7 @@ test("agent state machine rejects unsupported condition values", () => {
       stateMachine.summarize({
         draftId: "draft-1",
         draft: {
-          condition: "like_new",
+          condition: "mystery_condition",
         },
         validation: {
           valid: false,

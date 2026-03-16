@@ -385,14 +385,131 @@ test("submit_listing_facts applies structured facts objects before planner follo
     description: "Excellent condition, 256 GB, Space Black.",
     price: 999,
     itemSpecifics: {
-      Brand: "Apple",
-      Storage: "256GB",
+      Marque: "Apple",
+      "Capacité de stockage": "256GB",
     },
   });
   assert.equal(result.draft.categoryId, "9355");
   assert.equal(result.draft.condition, "used_excellent");
   assert.equal(result.draft.price, 999);
   assert.equal(result.nextQuestion, "Please add at least one photo.");
+});
+
+test("start_or_continue_listing tolerates legacy LIKE_NEW conditions on existing drafts", async () => {
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: "draft",
+          draft: createDraft({
+            condition: "LIKE_NEW",
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            status: "draft",
+          }),
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["price"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+        });
+      },
+    },
+    updateListingDraftService: {
+      async update() {
+        return {};
+      },
+    },
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-legacy",
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: ["price"],
+          missingAspectNames: [],
+          warnings: [],
+          draft: createDraft({
+            condition: "LIKE_NEW",
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            status: "draft",
+          }),
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        return {};
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: createDraft({
+            condition: "LIKE_NEW",
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            status: "draft",
+          }),
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["price"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          traceId: "trace-legacy",
+          output: {
+            draftPatch: {},
+            nextQuestion: "What price do you want to list it for?",
+            toolIntent: null,
+            reasonSummary: "Legacy condition was normalized for planning.",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: require("../server/agent/state-machine").createAgentStateMachine(),
+    internalActionRegistry: {
+      get() {
+        return null;
+      },
+    },
+  });
+
+  const result = await service.startOrContinueListing(
+    {
+      draftId: "draft-legacy",
+      intentText: "Continue this draft.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.draftId, "draft-1");
+  assert.equal(result.nextQuestion, "What price do you want to list it for?");
 });
 
 test("request_publish_review returns a missing-field question when the draft is not ready", async () => {
