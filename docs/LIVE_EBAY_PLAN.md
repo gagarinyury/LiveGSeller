@@ -15,8 +15,14 @@ Build a live multimodal assistant for eBay listing workflows:
 - This frontend already uses Gemini Live via `@google/genai`.
 - The side-panel switch `Conversations / Tool Use / All` is only a log filter, not a model mode selector.
 - Tool calling is already implemented in the client transport.
-- The demo `Altair` tool has been removed and replaced by an eBay-oriented listing workspace placeholder.
+- The demo `Altair` tool has been removed and replaced by an eBay-oriented listing workspace.
 - The app streams microphone audio and camera/screen frames into the live session.
+- The live workspace now loads real Gemini tool declarations from the backend and dispatches tool calls back into backend runtime endpoints.
+- The control tray now supports:
+  - camera switching
+  - explicit photo capture
+  - backend photo upload during live camera use
+- Captured photos are now surfaced in the workspace and auto-attach to the current draft when a `draftId` exists.
 
 Relevant files:
 
@@ -214,11 +220,22 @@ Completed:
   - frontend workspace dispatch/confirmation tests
   - production verification of `/api/gemini/tools`
   - production verification of `/api/gemini/tools/execute`
+- Camera capture flow is now implemented in the live frontend:
+  - browser camera enumeration
+  - preferred rear-camera startup where supported
+  - explicit `Take photo` action
+  - `ImageCapture.takePhoto()` primary path
+  - canvas fallback capture path
+  - upload to backend media endpoint
+  - auto-attach to current draft when available
+  - thumbnail preview and detach action in workspace media state
 
 Working service URLs:
 
 - Frontend: `https://live-agent-web-44dyqtldla-ew.a.run.app`
 - Backend: `https://live-agent-backend-44dyqtldla-ew.a.run.app`
+- Current frontend revision: `live-agent-web-00008-d87`
+- Current backend revision: `live-agent-backend-00029-c5l`
 
 UI and page map:
 
@@ -273,10 +290,11 @@ Current stage:
 - Gemini Tool Adapter Wave 1 is implemented
 - Frontend live session now has real tool declarations and toolcall dispatch
 - Destructive Gemini actions are confirmation-gated
+- Live camera flow now has explicit listing-photo capture and camera selection
 
 This means the stack is no longer at “backend preparation”. It is now at:
 
-- first real Gemini-connected eBay agent stage
+- first real Gemini-connected eBay agent stage with integrated photo capture
 
 ## Immediate Next Steps
 
@@ -284,24 +302,48 @@ This means the stack is no longer at “backend preparation”. It is now at:
    - one read-only tool call
    - one destructive tool call paused by confirmation UI
    - one confirmed destructive completion
-2. Replace the current workspace summary cards with richer operator-facing panels:
+2. Run a true live browser verification of the new camera flow:
+   - switch away from the default camera
+   - capture a high-quality photo from the active live stream
+   - verify upload to backend media
+   - verify auto-attach when a draft exists
+3. Replace the current workspace summary cards with richer operator-facing panels:
    - current draft
    - validation issues
    - media gallery
    - seller listings
    - pending confirmations
-3. Add a dedicated listings management UI outside the conversation pane:
+4. Add a dedicated listings management UI outside the conversation pane:
    - list listings
    - inspect listing details
    - revise
    - withdraw
    - resume from stored drafts
-4. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
-5. Add broader automated coverage for:
+5. Tighten seller setup matching from “compatible fallback” to richer defaults-aware matching where needed.
+6. Add broader automated coverage for:
    - listing resolution by `listingId`
    - draft persistence edge cases
    - confirmation token expiry and mismatch paths
    - a Gemini-facing end-to-end integration harness
+
+## Morning Smoke Test
+
+Fast manual verification sequence:
+
+1. Open the frontend:
+   - `https://live-agent-web-44dyqtldla-ew.a.run.app`
+2. Confirm seller session is already connected and the live workspace loads.
+3. Start webcam streaming.
+4. Open the camera selector and switch cameras.
+5. Press `Take photo`.
+6. Confirm:
+   - the photo uploads successfully
+   - the photo appears in the workspace media card
+   - if a draft already exists, the photo shows as `Attached`
+7. Tap `Detach` on that photo and confirm the draft media state updates immediately.
+8. Start a live conversation and confirm:
+   - Gemini can call at least one read-only tool
+   - a destructive tool pauses on `Yes / No`
 
 ## Tool Development Workflow
 

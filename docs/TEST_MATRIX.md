@@ -171,6 +171,31 @@ What these now prove:
   - `200` on valid execution
 - frontend loads declarations, dispatches `toolcall`, returns `toolResponse`, and pauses destructive actions behind `Yes / No`
 
+### Frontend Live Camera And Workspace Verification
+
+Purpose:
+
+- verify the browser-side live agent shell, not just backend lifecycle endpoints
+
+Manual evidence required on the deployed frontend:
+
+| Area | Expected Behavior | Status |
+| --- | --- | --- |
+| Live workspace bootstrap | After auth + onboarding, the workspace loads with Gemini tool declarations from backend | Deployed, manual verification pending |
+| Camera startup | Webcam starts from the control tray | Deployed, manual verification pending |
+| Camera enumeration | Camera menu lists available `videoinput` devices after permission is granted | Deployed, manual verification pending |
+| Rear camera preference | Mobile browsers prefer the environment camera on first start when supported | Deployed, manual verification pending |
+| Explicit capture | `Take photo` captures from the active stream instead of saving low-res live frames | Deployed, manual verification pending |
+| Backend upload | Captured photo uploads through `/api/media/listing-photos` and returns a real media asset | Deployed, manual verification pending |
+| Workspace media state | Uploaded photo appears in the media card with thumbnail and staged/attached status | Deployed, manual verification pending |
+| Auto-attach to draft | If a `draftId` exists, the captured asset auto-attaches to the current draft | Deployed, manual verification pending |
+| Detach flow | `Detach` removes the asset from the draft without deleting the underlying media asset | Deployed, manual verification pending |
+| Destructive tool confirmation | `publish`, `revise`, `end`, and `delete-unpublished-offer` pause on `Yes / No` | Deployed, manual verification pending |
+
+Current deployed frontend revision:
+
+- `live-agent-web-00008-d87`
+
 ### 3. Live eBay Integration Matrix
 
 Purpose:
@@ -289,6 +314,19 @@ Current coverage:
 23. Optional publish
 24. Optional post-publish verification
 
+Recommended browser-side smoke sequence in addition to the curl suite:
+
+1. Open `/`
+2. Confirm the workspace loads after auth/onboarding
+3. Start webcam
+4. Switch cameras from the camera menu
+5. Capture one photo
+6. Confirm thumbnail appears in the media card
+7. If a draft exists, confirm the photo becomes `Attached`
+8. Detach the photo and confirm the draft media state updates
+9. Trigger one read-only Gemini tool call
+10. Trigger one destructive Gemini tool call and verify the confirmation sheet appears
+
 ### B. Destructive Lifecycle Suite
 
 Current coverage behind `DESTRUCTIVE=true`:
@@ -355,7 +393,7 @@ Current interpretation:
 
 - backend lifecycle surface is trusted by `curl`
 - Gemini adapters are now thin wrappers over that trusted surface
-- remaining Gemini work is no longer backend normalization; it is live conversational verification and UX refinement
+- remaining Gemini work is no longer backend normalization; it is live conversational verification, browser smoke coverage, and UX refinement
 
 ## Recommended Next Testing Work
 
@@ -370,6 +408,4 @@ Current interpretation:
    - confirm executes it
    - reject sends a structured cancellation response
    - negative side-effect confirmation requirements
-2. Add a failure-focused e2e script.
-3. Add a second live seller account when available to verify at least one non-FR marketplace.
-4. Only after that, add Gemini tool adapters over the same service functions.
+4. Add a second live seller account when available to verify at least one non-FR marketplace.
