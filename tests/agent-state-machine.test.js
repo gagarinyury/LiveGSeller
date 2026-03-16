@@ -125,3 +125,40 @@ test("agent state machine rejects unsupported condition values", () => {
     }
   );
 });
+
+test("agent state machine does not suggest category lookup from generic bootstrap intent text", () => {
+  const stateMachine = createAgentStateMachine();
+  const summary = stateMachine.summarize({
+    draftId: "draft-1",
+    draft: {
+      title: "",
+      categoryId: null,
+      condition: null,
+      price: null,
+      description: "",
+      photos: [],
+      itemSpecifics: {},
+    },
+    validation: {
+      valid: false,
+      recommendedStatus: "draft",
+      missingFields: ["title"],
+      missingAspectNames: [],
+      warnings: [],
+    },
+    requiredAspectNames: [],
+    sellerReadiness: {
+      completed: true,
+    },
+    latestUserMessage: "Start a new listing.",
+  });
+
+  assert.ok(!summary.allowedNextTools.includes("suggest_ebay_category"));
+
+  const plan = stateMachine.buildDeterministicPlan(summary, {
+    latestUserMessage: "Start a new listing.",
+  });
+
+  assert.notEqual(plan.toolIntent?.toolName, "suggest_ebay_category");
+  assert.equal(plan.nextQuestion, "What title should I use for this listing?");
+});

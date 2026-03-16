@@ -395,6 +395,168 @@ test("submit_listing_facts applies structured facts objects before planner follo
   assert.equal(result.nextQuestion, "Please add at least one photo.");
 });
 
+test("submit_listing_facts normalizes underscore item specific keys from planner patches into marketplace labels", async () => {
+  let updatedDraft = null;
+  const updateService = {
+    async update(args) {
+      updatedDraft = args.patch;
+      return {
+        draftId: "draft-1",
+        draft: createDraft({
+          title: "Apple iPhone 15 Pro Max",
+          categoryId: "9355",
+          photos: ["https://example.com/photo.jpg"],
+          itemSpecifics: args.patch.itemSpecifics,
+        }),
+        status: "draft",
+        validation: {
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: [],
+          missingAspectNames: ["Condition"],
+          warnings: [],
+        },
+      };
+    },
+  };
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          draftId: "draft-1",
+          status: "draft",
+          draft: createDraft({
+            title: "Apple iPhone 15 Pro Max",
+            categoryId: "9355",
+            photos: ["https://example.com/photo.jpg"],
+          }),
+        });
+      },
+    },
+    updateListingDraftService: updateService,
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: [],
+          missingAspectNames: ["Condition"],
+          warnings: [],
+          draft: createDraft({
+            title: "Apple iPhone 15 Pro Max",
+            categoryId: "9355",
+            photos: ["https://example.com/photo.jpg"],
+            itemSpecifics: updatedDraft?.itemSpecifics || {},
+          }),
+        };
+      },
+    },
+    getUserListingsService: { async list() { return {}; } },
+    getListingDetailsService: { async get() { return {}; } },
+    publishListingService: { async publish() { throw new Error("unused"); } },
+    reviseListingService: { async revise() { throw new Error("unused"); } },
+    endListingService: { async end() { throw new Error("unused"); } },
+    agentContextBuilder: {
+      async build() {
+        return {
+          draftId: "draft-1",
+          draft: createDraft({
+            title: "Apple iPhone 15 Pro Max",
+            categoryId: "9355",
+            photos: ["https://example.com/photo.jpg"],
+          }),
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: [],
+            missingAspectNames: ["Condition"],
+            warnings: [],
+          },
+          requiredAspectNames: ["Capacité de stockage"],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          output: {
+            draftPatch: {
+              itemSpecifics: {
+                Capacité_de_stockage: "256 GB",
+              },
+            },
+            nextQuestion: null,
+            toolIntent: null,
+            reasonSummary: "updated",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: "Apple iPhone 15 Pro Max",
+            categoryId: "9355",
+            condition: null,
+            price: 500,
+            description: "desc",
+            itemSpecificKeys: [],
+            photoCount: 1,
+          },
+          validation: input.validation,
+          requiredAspectNames: ["Capacité de stockage"],
+          allowedConditionValues: ["used_excellent"],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: null,
+          toolIntent: null,
+          reasonSummary: "updated",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName !== "update_listing_draft") {
+          return null;
+        }
+        return {
+          async run(args, context) {
+            return updateService.update(args, context);
+          },
+        };
+      },
+    },
+  });
+
+  await service.submitListingFacts(
+    {
+      draftId: "draft-1",
+      factsText: "Storage capacity 256 GB.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(updatedDraft.itemSpecifics["Capacité de stockage"], "256 GB");
+});
+
 test("start_or_continue_listing tolerates legacy LIKE_NEW conditions on existing drafts", async () => {
   const service = createLiveFlowService({
     listingDraftLifecycleService: {
@@ -846,4 +1008,1029 @@ test("submit_listing_facts returns a consistent post-update draft snapshot", asy
   assert.deepEqual(result.validation.missingFields, ["price", "photos"]);
   assert.deepEqual(result.validation.missingAspectNames, []);
   assert.equal(result.nextQuestion, "What price would you like to set?");
+});
+
+test("submit_listing_facts auto-completes category before review when the draft title is known", async () => {
+  const internalActions = [];
+  let persistedDraft = createDraft({
+    title: "Apple iPhone 15 Pro Max",
+    categoryId: null,
+    condition: "used_excellent",
+    price: 500,
+    description: "Apple iPhone 15 Pro Max in excellent used condition.",
+    itemSpecifics: {
+      Marque: "Apple",
+      Modèle: "Apple iPhone 15 Pro Max",
+      Couleur: "Silver",
+      "Capacité de stockage": "256 Go",
+    },
+    photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+    status: "draft",
+  });
+
+  const updateService = {
+    async update(args) {
+      persistedDraft = {
+        ...persistedDraft,
+        ...args.patch,
+        itemSpecifics: {
+          ...(persistedDraft.itemSpecifics || {}),
+          ...(args.patch.itemSpecifics || {}),
+        },
+      };
+      return {
+        draftId: args.draftId,
+        draft: persistedDraft,
+        status: "draft",
+        changedFields: Object.keys(args.patch),
+        mediaAssetIds: [],
+      };
+    },
+  };
+
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: persistedDraft.status || "draft",
+          draft: persistedDraft,
+          validation: null,
+        });
+      },
+    },
+    updateListingDraftService: updateService,
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: true,
+          recommendedStatus: "ready",
+          missingFields: [],
+          missingAspectNames: [],
+          warnings: [],
+          draft: {
+            ...persistedDraft,
+            status: "ready",
+          },
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        return {};
+      },
+    },
+    agentContextBuilder: {
+      async build() {
+        return {
+          draftId: "draft-1",
+          draft: persistedDraft,
+          validation: {
+            valid: Boolean(persistedDraft.categoryId),
+            recommendedStatus: persistedDraft.categoryId ? "ready" : "draft",
+            missingFields: persistedDraft.categoryId ? [] : ["categoryId"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: persistedDraft.categoryId
+            ? ["Marque", "Modèle", "Couleur", "Capacité de stockage"]
+            : [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          traceId: "trace-auto-category",
+          output: {
+            draftPatch: {},
+            nextQuestion: null,
+            toolIntent: null,
+            reasonSummary: "Automatic category completion made the draft ready.",
+            doneForNow: true,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: persistedDraft.title,
+            categoryId: persistedDraft.categoryId,
+            condition: persistedDraft.condition,
+            price: persistedDraft.price,
+            description: persistedDraft.description,
+            itemSpecificKeys: Object.keys(persistedDraft.itemSpecifics || {}),
+            photoCount: 1,
+          },
+          validation: input.validation,
+          requiredAspectNames: input.requiredAspectNames || [],
+          allowedConditionValues: ["used_excellent"],
+          allowedNextTools: [
+            "suggest_ebay_category",
+            "get_required_item_specifics",
+            "validate_listing_draft",
+          ],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: null,
+          toolIntent: null,
+          reasonSummary: "fallback",
+          doneForNow: true,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName === "suggest_ebay_category") {
+          return {
+            async run() {
+              internalActions.push(toolName);
+              return {
+                bestSuggestion: {
+                  categoryId: "43304",
+                },
+                suggestions: [
+                  {
+                    categoryId: "43304",
+                    categoryName: "Téléphones mobiles: pièces",
+                  },
+                  {
+                    categoryId: "9355",
+                    categoryName: "Téléphones mobiles",
+                  },
+                ],
+              };
+            },
+          };
+        }
+        if (toolName === "update_listing_draft") {
+          return {
+            async run(args, context) {
+              internalActions.push(toolName);
+              return updateService.update(args, context);
+            },
+          };
+        }
+        if (toolName === "get_required_item_specifics") {
+          return {
+            async run() {
+              internalActions.push(toolName);
+              return {
+                requiredAspects: [
+                  { name: "Marque" },
+                  { name: "Modèle" },
+                ],
+              };
+            },
+          };
+        }
+        return null;
+      },
+    },
+  });
+
+  const result = await service.submitListingFacts(
+    {
+      draftId: "draft-1",
+      factsText: "Apple iPhone 15 Pro Max excellent condition",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.reviewReady, true);
+  assert.equal(result.review.categoryId, "9355");
+  assert.deepEqual(internalActions, [
+    "suggest_ebay_category",
+    "update_listing_draft",
+    "get_required_item_specifics",
+  ]);
+});
+
+test("apply_listing_edit on a published draft stages a revise confirmation through the public flow", async () => {
+  let pendingAction = null;
+  let revised = false;
+  const updateListingDraftService = {
+    async update(args) {
+      return {
+        draftId: args.draftId,
+        draft: createDraft({
+          status: "published",
+          price: args.patch.price || 515,
+        }),
+        status: "published",
+        changedFields: Object.keys(args.patch),
+        mediaAssetIds: [],
+      };
+    },
+  };
+
+  const service = createLiveFlowService({
+    listingDraftStore: {
+      async getById() {
+        return {
+          draftId: "draft-1",
+          sellerKey: "seller-1",
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+            price: 500,
+          }),
+          pendingAction,
+        };
+      },
+      async update(_draftId, _sellerKey, updater) {
+        const next = updater({
+          draftId: "draft-1",
+          sellerKey: "seller-1",
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+            price: 500,
+          }),
+          pendingAction,
+        });
+        pendingAction = next.pendingAction || null;
+        return {
+          draftId: "draft-1",
+          sellerKey: "seller-1",
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+            price: 515,
+          }),
+          pendingAction,
+        };
+      },
+    },
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+            price: 500,
+          }),
+        });
+      },
+    },
+    updateListingDraftService,
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: true,
+          recommendedStatus: "ready",
+          missingFields: [],
+          missingAspectNames: [],
+          warnings: [],
+          draft: createDraft({
+            status: "published",
+            price: 515,
+          }),
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        throw new Error("publish should not be used for revise flow");
+      },
+    },
+    reviseListingService: {
+      async revise(args) {
+        revised = true;
+        assert.equal(args.offerId, "offer-1");
+        assert.equal(args.draftId, "draft-1");
+        assert.equal(args.confirmed, true);
+        return {
+          revised: true,
+          offerId: "offer-1",
+          listingId: "listing-1",
+          status: "PUBLISHED",
+          draft: createDraft({
+            status: "published",
+            price: 515,
+          }),
+        };
+      },
+    },
+    endListingService: {
+      async end() {
+        throw new Error("end should not be used for revise flow");
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: createDraft({
+            status: "published",
+            price: 500,
+          }),
+          validation: {
+            valid: true,
+            recommendedStatus: "ready",
+            missingFields: [],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          output: {
+            draftPatch: {
+              price: 515,
+            },
+            nextQuestion: null,
+            toolIntent: null,
+            reasonSummary: "Updated the price.",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: "Apple iPhone 13 Pro Max 256GB Blue",
+            categoryId: "9355",
+            condition: "used_very_good",
+            price: 500,
+            description: "Auto-generated description.",
+            itemSpecificKeys: [],
+            photoCount: 1,
+          },
+          validation: input.validation,
+          requiredAspectNames: [],
+          allowedConditionValues: ["used_very_good"],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: null,
+          toolIntent: null,
+          reasonSummary: "ready",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName !== "update_listing_draft") {
+          return null;
+        }
+        return {
+          async run(args, context) {
+            return updateListingDraftService.update(args, context);
+          },
+        };
+      },
+    },
+  });
+
+  const result = await service.applyListingEdit(
+    {
+      draftId: "draft-1",
+      editText: "Change the price to 515 euros.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.nextQuestion, "Do you want me to apply this change to the live listing now?");
+  assert.equal(pendingAction?.type, "revise_listing");
+
+  const confirmResult = await service.confirmPublishListing(
+    {
+      draftId: "draft-1",
+      confirmed: true,
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(revised, true);
+  assert.equal(confirmResult.revised, true);
+  assert.equal(pendingAction, null);
+});
+
+test("apply_listing_edit on a published draft can stage an end confirmation through the public flow", async () => {
+  let pendingAction = null;
+  let ended = false;
+  let recordStatus = "published";
+  let draftStatus = "published";
+
+  const listingDraftStore = {
+    async getById() {
+      return {
+        draftId: "draft-1",
+        sellerKey: "seller-1",
+        status: recordStatus,
+        offerId: "offer-1",
+        draft: createDraft({
+          status: draftStatus,
+        }),
+        pendingAction,
+      };
+    },
+    async update(_draftId, _sellerKey, updater) {
+      const next = updater({
+        draftId: "draft-1",
+        sellerKey: "seller-1",
+        status: recordStatus,
+        offerId: "offer-1",
+        draft: createDraft({
+          status: draftStatus,
+        }),
+        pendingAction,
+      });
+      pendingAction = next.pendingAction || null;
+      recordStatus = next.status || recordStatus;
+      draftStatus = next.draft?.status || draftStatus;
+      return {
+        draftId: "draft-1",
+        sellerKey: "seller-1",
+        status: recordStatus,
+        offerId: "offer-1",
+        draft: createDraft({
+          status: draftStatus,
+        }),
+        pendingAction,
+      };
+    },
+  };
+
+  const service = createLiveFlowService({
+    listingDraftStore,
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+          }),
+        });
+      },
+    },
+    updateListingDraftService: {
+      async update() {
+        return {};
+      },
+    },
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: true,
+          recommendedStatus: "ready",
+          missingFields: [],
+          missingAspectNames: [],
+          warnings: [],
+          draft: createDraft({
+            status: "published",
+          }),
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        throw new Error("publish should not be used for end flow");
+      },
+    },
+    reviseListingService: {
+      async revise() {
+        throw new Error("revise should not be used for end flow");
+      },
+    },
+    endListingService: {
+      async end(args) {
+        ended = true;
+        assert.equal(args.offerId, "offer-1");
+        assert.equal(args.confirmed, true);
+        return {
+          withdrawn: true,
+          offerId: "offer-1",
+          listingId: "listing-1",
+          sku: "sku-1",
+          status: "ENDED",
+        };
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: createDraft({
+            status: "published",
+          }),
+          validation: {
+            valid: true,
+            recommendedStatus: "ready",
+            missingFields: [],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          output: {
+            draftPatch: {},
+            nextQuestion: null,
+            toolIntent: null,
+            reasonSummary: "ready",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: "Apple iPhone 13 Pro Max 256GB Blue",
+            categoryId: "9355",
+            condition: "used_very_good",
+            price: 552,
+            description: "Auto-generated description.",
+            itemSpecificKeys: [],
+            photoCount: 1,
+          },
+          validation: input.validation,
+          requiredAspectNames: [],
+          allowedConditionValues: ["used_very_good"],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: null,
+          toolIntent: null,
+          reasonSummary: "ready",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get() {
+        return null;
+      },
+    },
+  });
+
+  const result = await service.applyListingEdit(
+    {
+      draftId: "draft-1",
+      editText: "End this listing now.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.nextQuestion, "Do you want me to end this listing now?");
+  assert.equal(pendingAction?.type, "end_listing");
+
+  const confirmResult = await service.confirmPublishListing(
+    {
+      draftId: "draft-1",
+      confirmed: true,
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(ended, true);
+  assert.equal(confirmResult.withdrawn, true);
+  assert.equal(pendingAction, null);
+  assert.equal(recordStatus, "ended");
+  assert.equal(draftStatus, "ended");
+});
+
+test("confirmPublishListing requires a staged action for published listings", async () => {
+  const service = createLiveFlowService({
+    listingDraftStore: {
+      async getById() {
+        return {
+          draftId: "draft-1",
+          sellerKey: "seller-1",
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+          }),
+          pendingAction: null,
+        };
+      },
+      async update() {
+        throw new Error("update should not be called");
+      },
+    },
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: "published",
+          offerId: "offer-1",
+          draft: createDraft({
+            status: "published",
+          }),
+        });
+      },
+    },
+    updateListingDraftService: {
+      async update() {
+        return {};
+      },
+    },
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: true,
+          recommendedStatus: "ready",
+          missingFields: [],
+          missingAspectNames: [],
+          warnings: [],
+          draft: createDraft({
+            status: "published",
+          }),
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        throw new Error("publish should not be used");
+      },
+    },
+    reviseListingService: {
+      async revise() {
+        throw new Error("revise should not be used");
+      },
+    },
+    endListingService: {
+      async end() {
+        throw new Error("end should not be used");
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: createDraft({
+            status: "published",
+          }),
+          validation: {
+            valid: true,
+            recommendedStatus: "ready",
+            missingFields: [],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          output: {
+            draftPatch: {},
+            nextQuestion: null,
+            toolIntent: null,
+            reasonSummary: "ready",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: "Apple iPhone 13 Pro Max 256GB Blue",
+            categoryId: "9355",
+            condition: "used_very_good",
+            price: 552,
+            description: "Auto-generated description.",
+            itemSpecificKeys: [],
+            photoCount: 1,
+          },
+          validation: input.validation,
+          requiredAspectNames: [],
+          allowedConditionValues: ["used_very_good"],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: null,
+          toolIntent: null,
+          reasonSummary: "ready",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get() {
+        return null;
+      },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      service.confirmPublishListing(
+        {
+          draftId: "draft-1",
+          confirmed: true,
+        },
+        {
+          sessionId: "session-1",
+          sellerKey: "seller-1",
+        }
+      ),
+    (error) => {
+      assert.equal(error.code, "PENDING_ACTION_REQUIRED");
+      return true;
+    }
+  );
+});
+
+test("start_or_continue_listing does not auto-suggest category from generic bootstrap intent text", async () => {
+  const internalActions = [];
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: "draft",
+          draft: createDraft({
+            title: "",
+            categoryId: null,
+            description: "",
+            photos: [],
+            status: "draft",
+          }),
+          validation: null,
+        });
+      },
+    },
+    updateListingDraftService: {
+      async update(args) {
+        return {
+          draftId: args.draftId,
+          draft: createDraft({
+            title: "",
+            categoryId: args.patch.categoryId || null,
+            description: "",
+            photos: [],
+            status: "draft",
+          }),
+          status: "draft",
+          changedFields: Object.keys(args.patch),
+          mediaAssetIds: [],
+        };
+      },
+    },
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: ["title"],
+          missingAspectNames: [],
+          warnings: [],
+          draft: createDraft({
+            title: "",
+            categoryId: null,
+            description: "",
+            photos: [],
+            status: "draft",
+          }),
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        return {};
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId || "draft-1",
+          draft: createDraft({
+            title: "",
+            categoryId: null,
+            description: "",
+            photos: [],
+            status: "draft",
+          }),
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["title"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          output: {
+            draftPatch: {},
+            nextQuestion: "What title should I use for this listing?",
+            toolIntent: null,
+            reasonSummary: "Need a concrete title before category suggestion.",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId || "draft-1",
+          knownFacts: {
+            title: null,
+            categoryId: null,
+            condition: null,
+            price: null,
+            description: null,
+            itemSpecificKeys: [],
+            photoCount: 0,
+          },
+          validation: input.validation,
+          requiredAspectNames: [],
+          allowedConditionValues: ["used_excellent"],
+          allowedNextTools: ["suggest_ebay_category", "validate_listing_draft"],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: "What title should I use for this listing?",
+          toolIntent: null,
+          reasonSummary: "Need title",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName === "create_listing_draft") {
+          return {
+            async run() {
+              internalActions.push(toolName);
+              return { draftId: "draft-1" };
+            },
+          };
+        }
+        if (toolName === "suggest_ebay_category") {
+          return {
+            async run() {
+              internalActions.push(toolName);
+              return {
+                bestSuggestion: {
+                  categoryId: "268",
+                },
+              };
+            },
+          };
+        }
+        return null;
+      },
+    },
+  });
+
+  const result = await service.startOrContinueListing(
+    {
+      intentText: "Start a new listing.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.review.categoryId, null);
+  assert.deepEqual(internalActions, ["create_listing_draft"]);
 });

@@ -184,6 +184,32 @@ test("Gemini runtime executes high-level review tools with validated output", as
   assert.equal(result.result.review.title, "Apple iPhone 13 Pro Max 256GB Blue");
 });
 
+test("Gemini runtime tolerates an empty start_or_continue_listing call", async () => {
+  const registry = createPublicLiveRegistry(createRegistryServices());
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+  });
+
+  const result = await runtime.execute(
+    {
+      toolName: "start_or_continue_listing",
+      args: {},
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(typeof result.traceId, "string");
+  assert.equal(result.result.draftId, "draft-1");
+  assert.equal(
+    result.result.nextQuestion,
+    "Need one more detail about: Start a new listing."
+  );
+});
+
 test("Gemini runtime blocks confirm_publish_listing without confirmation and succeeds with a valid token", async () => {
   const registry = createPublicLiveRegistry(createRegistryServices());
   const runtime = createGeminiToolRuntime({
@@ -243,6 +269,63 @@ test("Gemini runtime blocks confirm_publish_listing without confirmation and suc
   assert.equal(confirmed.result.offerId, "offer-1");
 });
 
+test("Gemini runtime accepts revise-shaped output from confirm_publish_listing after confirmation", async () => {
+  const services = createRegistryServices();
+  services.liveFlowService.confirmPublishListing = async () => ({
+    revised: true,
+    draftId: "draft-1",
+    offerId: "offer-1",
+    listingId: "listing-1",
+    sku: "EGL-1",
+    marketplaceId: "EBAY_FR",
+    title: "Apple iPhone 13 Pro Max 256GB Blue",
+    status: "PUBLISHED",
+    price: "515.0",
+    currency: "EUR",
+    imageUrl: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
+    draft: createFlowResult().draft,
+    sellerSetup: null,
+  });
+
+  const registry = createPublicLiveRegistry(services);
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+  });
+
+  let confirmationToken = null;
+  try {
+    await runtime.execute(
+      {
+        toolName: "confirm_publish_listing",
+        args: { draftId: "draft-1", confirmed: true },
+      },
+      {
+        sessionId: "session-1",
+        sellerKey: "seller-1",
+      }
+    );
+  } catch (error) {
+    confirmationToken = error.details.confirmationToken;
+  }
+
+  const confirmed = await runtime.execute(
+    {
+      toolName: "confirm_publish_listing",
+      args: { draftId: "draft-1", confirmed: true },
+      confirmationToken,
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(typeof confirmed.traceId, "string");
+  assert.equal(confirmed.result.revised, true);
+  assert.equal(confirmed.result.listingId, "listing-1");
+});
+
 test("Gemini runtime returns controlled invalid input errors for malformed public tools", async () => {
   const registry = createPublicLiveRegistry(createRegistryServices());
   const auditLogger = createRecordingAuditLogger();
@@ -256,9 +339,9 @@ test("Gemini runtime returns controlled invalid input errors for malformed publi
     () =>
       runtime.execute(
         {
-          toolName: "start_or_continue_listing",
+          toolName: "submit_listing_facts",
           args: {
-            title: "iPhone 13 Pro Max",
+            facts: { price: 500 },
           },
         },
         {
@@ -277,7 +360,7 @@ test("Gemini runtime returns controlled invalid input errors for malformed publi
     auditLogger.records.some(
       (record) =>
         record.eventType === "tool_failed" &&
-        record.toolName === "start_or_continue_listing" &&
+        record.toolName === "submit_listing_facts" &&
         record.error?.code === "INVALID_GEMINI_TOOL_INPUT"
     )
   );
@@ -477,6 +560,145 @@ test("Gemini runtime normalizes facts aliases for submit_listing_facts", async (
         /price 999 USD/i.test(record.payload?.normalizedArgs?.factsText || "")
     )
   );
+
+  await runtime.execute(
+    {
+      toolName: "submit_listing_facts",
+      args: {
+        draftId: "draft-1",
+        facts: {
+          condition: "used excellent",
+          price: "500 euros",
+          itemSpecifics: {
+            Brand: "Apple",
+          },
+        },
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(receivedStructuredFacts.price, undefined);
+  assert.match(receivedFacts, /price 500 euros/i);
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_input_validated" &&
+        record.toolName === "submit_listing_facts" &&
+        record.payload?.normalizedArgs?.facts?.price === undefined &&
+        /price 500 euros/i.test(record.payload?.normalizedArgs?.factsText || "")
+    )
+  );
+
+  await runtime.execute(
+    {
+      toolName: "submit_listing_facts",
+      args: {
+        draftId: "draft-1",
+        condition: "USED_EXCELLENT",
+        price: "500 EUR",
+        description: "Excellent condition",
+        itemSpecifics: {
+          Brand: "Apple",
+          Color: "Silver",
+        },
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(receivedStructuredFacts.condition, "USED_EXCELLENT");
+  assert.equal(receivedStructuredFacts.description, "Excellent condition");
+  assert.match(receivedFacts, /Brand Apple/i);
+  assert.match(receivedFacts, /price 500 EUR/i);
+});
+
+test("Gemini runtime normalizes edit and review aliases for live high-level tools", async () => {
+  let receivedEditArgs = null;
+  let receivedReviewArgs = null;
+  const registry = createPublicLiveRegistry({
+    liveFlowService: {
+      ...createRegistryServices().liveFlowService,
+      async applyListingEdit(args) {
+        receivedEditArgs = args;
+        return createFlowResult({
+          draftId: args.draftId,
+        });
+      },
+      async requestPublishReview(args) {
+        receivedReviewArgs = args;
+        return createFlowResult({
+          draftId: args.draftId,
+        });
+      },
+    },
+  });
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: createRecordingAuditLogger(),
+  });
+
+  await runtime.execute(
+    {
+      toolName: "apply_listing_edit",
+      args: {
+        draftId: "draft-1",
+        editFacts: "Withdraw listing",
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.deepEqual(receivedEditArgs, {
+    draftId: "draft-1",
+    editText: "Withdraw listing",
+  });
+
+  await runtime.execute(
+    {
+      toolName: "apply_listing_edit",
+      args: {
+        draftId: "draft-1",
+        price: "515 EUR",
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.deepEqual(receivedEditArgs, {
+    draftId: "draft-1",
+    editText: "price 515 EUR",
+  });
+
+  await runtime.execute(
+    {
+      toolName: "request_publish_review",
+      args: {
+        id: "draft-1",
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.deepEqual(receivedReviewArgs, {
+    draftId: "draft-1",
+  });
 });
 
 test("Gemini runtime suppresses duplicate execution for the same functionCallId", async () => {

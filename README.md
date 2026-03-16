@@ -143,7 +143,7 @@ Operational interpretation:
 
 ## Live Agent Publish Runbook
 
-Use this runbook when the goal is to prove that the live agent itself can complete a listing and reach publish, without falling back to direct backend tool calls.
+Use this runbook when the goal is to prove that the live agent itself can complete the seller loop through the deployed stack, without falling back to direct backend business calls.
 
 Scope:
 
@@ -161,6 +161,68 @@ APP_SESSION_SECRET=... \
 node /Users/yurygagarin/code/EbayGemini/scripts/live-cli.js \
   --session-id <connected-session-id> \
   --interactive
+```
+
+Photo-driven frontend-equivalent harness:
+
+- the CLI now mirrors the frontend upload flow:
+  - uploads local files through `POST /api/media/listing-photos`
+  - waits for the live agent to create or continue a draft
+  - auto-attaches uploaded assets through `POST /api/tools/attach-media-to-draft`
+- command:
+
+```bash
+APP_SESSION_SECRET=... \
+npm run live:cli -- \
+  --session-id <connected-session-id> \
+  --interactive \
+  --photo-dir /absolute/path/to/photo-folder
+```
+
+Acceptance gate:
+
+- the canonical proof command is now scenario-driven
+- successful proof runs must exit `0` and emit a JSON summary
+- any session that narrates tool use without matching backend audit events counts as a failed proof run
+
+Primary proof commands:
+
+```bash
+APP_SESSION_SECRET=... \
+npm run live:cli -- \
+  --session-id <connected-session-id> \
+  --scenario publish-flow \
+  --photo-dir /absolute/path/to/photo-folder \
+  --summary-file /tmp/publish-flow.json
+```
+
+```bash
+APP_SESSION_SECRET=... \
+npm run live:cli -- \
+  --session-id <connected-session-id> \
+  --scenario full-seller-loop \
+  --photo-dir /absolute/path/to/photo-folder \
+  --summary-file /tmp/full-seller-loop.json
+```
+
+Other supported proof scenarios:
+
+- `revise-flow`
+- `end-flow`
+- `publish-flow --draft-id <draftId>` for draft continuation
+- `--dry-run` to validate scenario inputs without opening a live session
+
+Important notes:
+
+- use a native-audio live model with normal audio mode; `--text-response` is not reliable with `models/gemini-2.5-flash-native-audio-latest`
+- for a confirmation-only turn, use:
+
+```bash
+APP_SESSION_SECRET=... \
+npm run live:cli -- \
+  --session-id <connected-session-id> \
+  --auto-confirm \
+  --prompt 'Continue draft <draftId>. The draft is already ready and the user explicitly confirms publication. Call confirm_publish_listing with draftId <draftId> and confirmed true now.'
 ```
 
 Current live-agent contract:
@@ -195,6 +257,10 @@ What success looks like:
 - the agent says:
   `Your draft is ready. You can publish it or edit it.`
 - publish completes through `confirm_publish_listing`
+- `full-seller-loop` also proves:
+  - revise through `apply_listing_edit` + `confirm_publish_listing`
+  - end through `apply_listing_edit` + `confirm_publish_listing`
+  - backend listing inspection matches the live-agent result
 
 What does not count as success:
 
@@ -209,6 +275,7 @@ Known live-agent blockers as of 2026-03-16:
   - `Modèle`
   - `Couleur`
   - `Capacité de stockage`
+- live-session reliability is still the main source of failed proof runs; the harness retries only once if the session dies before the first tool call
 - backend validation can still report `ready` too early if required category specifics are not fed into validation
 - some live sessions still close before the first tool call with reasons like:
   - `Operation is not implemented, or supported, or enabled.`

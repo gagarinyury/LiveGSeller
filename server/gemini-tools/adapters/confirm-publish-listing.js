@@ -1,24 +1,35 @@
 const { z } = require("zod");
 const { createToolAdapter } = require("../create-adapter");
-const { publishListingOutputSchema } = require("../../lib/tool-contract-schemas");
+const {
+  endListingOutputSchema,
+  publishListingOutputSchema,
+  reviseListingOutputSchema,
+} = require("../../lib/tool-contract-schemas");
 
 const confirmPublishListingInputSchema = z.object({
   draftId: z.string().trim().min(1),
   confirmed: z.boolean().default(false),
 });
 
+const confirmPublishListingOutputSchema = z.union([
+  publishListingOutputSchema,
+  reviseListingOutputSchema,
+  endListingOutputSchema,
+]);
+
 function createConfirmPublishListingAdapter({ liveFlowService }) {
   return createToolAdapter({
     name: "confirm_publish_listing",
     description:
-      "Publish the current draft after the user explicitly confirms the action.",
+      "Confirm the currently staged publish, revise, or end action for the listing.",
     inputSchema: confirmPublishListingInputSchema,
-    outputSchema: publishListingOutputSchema,
+    outputSchema: confirmPublishListingOutputSchema,
     destructive: true,
     summarizeConfirmation(args) {
       return {
-        title: "Publish listing",
-        summary: "This will publish the current eBay draft.",
+        title: "Confirm listing action",
+        summary:
+          "This will apply the currently staged publish, revise, or end action.",
         args,
       };
     },
@@ -31,4 +42,5 @@ function createConfirmPublishListingAdapter({ liveFlowService }) {
 module.exports = {
   createConfirmPublishListingAdapter,
   confirmPublishListingInputSchema,
+  confirmPublishListingOutputSchema,
 };

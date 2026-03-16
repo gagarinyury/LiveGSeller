@@ -41,6 +41,7 @@ function createReviseListingService({
 
     let nextDraft = baseDraft;
     let linkedDraftId = null;
+    let linkedDraftRecord = null;
 
     if (input.draftId) {
       const record = await listingDraftStore.getById(input.draftId);
@@ -53,6 +54,7 @@ function createReviseListingService({
       }
       nextDraft = record.draft;
       linkedDraftId = record.draftId;
+      linkedDraftRecord = record;
     }
 
     if (input.patch) {
@@ -115,17 +117,30 @@ function createReviseListingService({
       }
     );
 
+    const normalizedListing = normalizeListing(
+      refreshedInventoryItem,
+      refreshedOffer,
+      sellerSetup
+    );
+
     if (linkedDraftId) {
       await listingDraftStore.update(linkedDraftId, context.sellerKey, () => ({
-        draft: validation.draft,
-        status: validation.draft.status,
+        draft: {
+          ...validation.draft,
+          status: "published",
+        },
+        status: "published",
+        offerId: input.offerId,
+        listingId: normalizedListing.listingId,
+        sku: normalizedListing.sku,
+        publishedAt: linkedDraftRecord?.publishedAt || new Date().toISOString(),
       }));
     }
 
     return {
       revised: true,
       draftId: linkedDraftId,
-      ...normalizeListing(refreshedInventoryItem, refreshedOffer, sellerSetup),
+      ...normalizedListing,
     };
   }
 

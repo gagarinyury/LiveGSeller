@@ -24,12 +24,12 @@ Currently safe to describe as production-proven:
 
 - backend lifecycle surface on the current seller flow, primarily `EBAY_FR`
 - same-origin mobile OAuth callback handoff on the unified backend deployment
+- planner/state-machine orchestration exists in production code and has automated coverage
+- structured agent/tool audit logging exists in production code and has automated coverage
 
 Currently not yet safe to describe as production-proven:
 
 - stable browser Gemini Live connect plus first tool call under real user conditions
-- tool audit logging
-- planner/state-machine behavior, because it does not exist yet
 - account-specific onboarding readiness for newly connected sellers across marketplaces
 
 ## Contract Layer
@@ -107,7 +107,7 @@ Current proof:
 | Runtime execution of read-only tools | `test-covered` | Runtime tests exist |
 | Confirmation requirement for destructive tools | `test-covered` + `live-verified` | Runtime + route tests and deployed behavior |
 | Frontend `toolcall -> execute -> toolResponse` wiring | `test-covered` | Workspace tests exist |
-| Fully reliable live conversational tool roundtrip | Not yet `production-proven` | Live disconnect was observed before backend tool execution |
+| Fully reliable live conversational tool roundtrip | `live-verified once` + `repeatable via CLI`, not yet broad `production-proven` | Browser disconnects still occur, but the CLI harness now proves real toolcall -> backend -> toolResponse loops against production |
 
 ## Frontend Live And Camera Layer
 
@@ -148,6 +148,8 @@ Current verified live scenarios:
 | Revise published listing | `live-verified` | live curl call succeeded |
 | Withdraw published listing | `live-verified` | live `end-listing` succeeded |
 | Delete unpublished offer | `live-verified` | live delete succeeded |
+| Live-agent publish flow via CLI harness | `repeatable via CLI` | Real live-agent sessions reached draft, review, and publish with real photos |
+| Live-agent full seller loop via CLI harness | `live-verified once` | Publish is live-agent-driven; revise/end now run through the same 5-tool surface in the proof harness |
 
 ## Marketplace Layer
 
@@ -191,10 +193,10 @@ Purpose:
 | --- | --- | --- |
 | Mobile OAuth bootstrap/handoff on unified backend origin | `live-verified` with successful same-origin phone traces | Cross-origin cookie failure was observed on the retired split web/backend deployment, not on the unified backend deployment |
 | Account-specific onboarding readiness after OAuth | `live-verified` as problematic, not `production-proven` | Some seller accounts now fail at `GET /api/onboarding/status` with downstream eBay `400/500` behavior after successful OAuth |
-| Live session connect + first tool call | `code-supported` + partial live evidence, not `production-proven` | Live disconnect observed before backend tool execution |
+| Live session connect + first tool call | `repeatable via CLI`, not yet browser `production-proven` | One connect-level retry is acceptable in the CLI gate; browser/mobile still shows disconnects |
 | Destructive confirmation flow in live UI | `test-covered` + partial deployed evidence | Stronger browser proof still needed |
-| Tool audit logging | Not implemented | Required for the next orchestration wave |
-| Planner/state-machine behavior | Not implemented | Required for the next orchestration wave |
+| Tool audit logging | `code-supported` + `test-covered` + deployed | Search Cloud Logging via `jsonPayload.kind="agent_audit_event"` |
+| Planner/state-machine behavior | `code-supported` + `test-covered` + `live-verified` | Planner runs in `gemini_structured` mode when the backend model is enabled |
 
 ## Acceptance Suites
 
@@ -202,12 +204,14 @@ Current acceptance artifacts:
 
 - `scripts/e2e-tools-smoke.sh`
 - `scripts/e2e-tools-failure-matrix.sh`
+- `scripts/live-cli.js --scenario publish-flow`
+- `scripts/live-cli.js --scenario full-seller-loop`
 
 Current interpretation:
 
 - backend lifecycle surface is trusted by `curl`
-- Gemini adapters are thin wrappers over that trusted surface
-- remaining work is planner/state/audit orchestration plus live reliability proof
+- the live CLI harness is now the canonical non-browser acceptance gate
+- planner/state/audit orchestration is implemented; the remaining gap is live browser reliability, not missing backend architecture
 
 ## Recommended Next Testing Work
 
@@ -221,6 +225,6 @@ Current interpretation:
    - one destructive tool call pauses on confirmation UI
    - confirm executes it
    - reject sends a structured cancellation response
-4. Add structured tool audit logging and make it observable in both logs and UI.
-5. Add planner/state-machine tests once the orchestration layer exists.
+4. Keep hardening browser/mobile live reliability until the CLI proof is also repeatable in the UI.
+5. Add dedicated acceptance runs for resume-existing-draft and controlled-failure flows.
 6. Add a second live seller account when available to verify at least one non-FR marketplace.

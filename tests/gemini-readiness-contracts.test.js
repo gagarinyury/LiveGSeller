@@ -280,8 +280,9 @@ test("side-effect lifecycle outputs conform to Zod tool contracts", async () => 
     },
   };
 
+  const reviseListingDraftStore = createListingDraftStore(config);
   const reviseService = createReviseListingService({
-    listingDraftStore: createListingDraftStore(config),
+    listingDraftStore: reviseListingDraftStore,
     validateListingDraftService: createValidateListingDraftService(),
     resolveSellerSetupService: {
       async resolve() {
@@ -316,11 +317,31 @@ test("side-effect lifecycle outputs conform to Zod tool contracts", async () => 
     },
   });
 
+  const linkedDraft = await reviseListingDraftStore.create(sellerKey, {
+    draft: createDraft({
+      status: "published",
+      price: 699,
+    }),
+    offerId: "offer-2",
+    listingId: "listing-2",
+    status: "published",
+    publishedAt: "2026-03-16T00:00:00.000Z",
+  }).catch(() => null);
+
   const revised = await reviseService.revise(
-    { offerId: "offer-2", confirmed: true, patch: { price: 551 } },
+    {
+      offerId: "offer-2",
+      draftId: linkedDraft?.draftId,
+      confirmed: true,
+      patch: { price: 551 },
+    },
     { sessionId, sellerKey }
   );
   assert.doesNotThrow(() => reviseListingOutputSchema.parse(revised));
+  const persisted = await reviseListingDraftStore.getById(linkedDraft.draftId);
+  assert.equal(persisted.status, "published");
+  assert.equal(persisted.draft.status, "published");
+  assert.equal(persisted.listingId, "listing-2");
 
   const endService = createEndListingService({
     listingResolutionService: {

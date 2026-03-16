@@ -21,6 +21,19 @@ function uniqueStrings(values) {
   return [...new Set((values || []).filter((value) => typeof value === "string" && value.trim()))];
 }
 
+function isGenericListingIntent(text) {
+  const normalized = String(text || "").trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return [
+    "start a new listing.",
+    "start a new listing",
+    "continue this draft.",
+    "continue this draft",
+  ].includes(normalized);
+}
+
 function buildDeterministicNextQuestion(summary) {
   const validation = summary.validation;
   const firstMissingField = validation.missingFields[0] || null;
@@ -51,11 +64,12 @@ function buildDeterministicNextQuestion(summary) {
 function buildAllowedNextTools(summary, latestUserMessage = "") {
   const allowed = ["list_listing_drafts", "get_user_listings"];
   const message = String(latestUserMessage || "").trim();
+  const itemQueryMessage = isGenericListingIntent(message) ? "" : message;
 
   if (!summary.draftId && message) {
     allowed.push("create_listing_draft");
   }
-  if (!summary.knownFacts.categoryId && (message || summary.knownFacts.title)) {
+  if (!summary.knownFacts.categoryId && (itemQueryMessage || summary.knownFacts.title)) {
     allowed.push("suggest_ebay_category");
   }
   if (summary.knownFacts.categoryId) {
@@ -155,6 +169,9 @@ function createAgentStateMachine() {
 
   function buildDeterministicPlan(summary, input = {}) {
     const latestUserMessage = String(input.latestUserMessage || "").trim();
+    const itemQueryMessage = isGenericListingIntent(latestUserMessage)
+      ? ""
+      : latestUserMessage;
     const draftPatch = {};
 
     if (
@@ -194,12 +211,12 @@ function createAgentStateMachine() {
     } else if (
       !summary.knownFacts.categoryId &&
       summary.allowedNextTools.includes("suggest_ebay_category") &&
-      (latestUserMessage || summary.knownFacts.title)
+      (itemQueryMessage || summary.knownFacts.title)
     ) {
       toolIntent = {
         toolName: "suggest_ebay_category",
         args: {
-          query: latestUserMessage || summary.knownFacts.title,
+          query: itemQueryMessage || summary.knownFacts.title,
         },
       };
     } else if (

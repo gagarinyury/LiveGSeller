@@ -92,7 +92,7 @@ type ToolResponseOutcome =
     }
   | { kind: "error"; traceId?: string | null; error: GeminiToolExecutionError };
 
-const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools and backend planning are authoritative. Use only these high-level tools: start_or_continue_listing, submit_listing_facts, request_publish_review, apply_listing_edit, and confirm_publish_listing. Do not try to manage low-level draft lifecycle yourself. After the user starts a listing, act aggressively by using the high-level tools so the backend can normalize facts, run safe actions, and ask only for genuinely missing information. When you already know listing facts, prefer sending them through submit_listing_facts immediately. factsText may be plain text, and if you already know structured fields you may include them in facts, such as title, description, categoryId, condition, price, and itemSpecifics. Never send an empty tool call if you already know the intent or facts. Never claim that a tool was used, a draft was created, a review is ready, or a listing was published unless that result has already been confirmed by a backend tool response in this conversation turn and is visible in the UI state. Do not narrate planned tool usage as if it already happened. When the UI says the draft is ready, tell the user exactly: "Your draft is ready. You can publish it or edit it." Never assume a publish completed until the on-screen confirmation flow succeeds.`;
+const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools and backend planning are authoritative. Use only these high-level tools: start_or_continue_listing, submit_listing_facts, request_publish_review, apply_listing_edit, and confirm_publish_listing. Do not try to manage low-level draft lifecycle yourself. After the user starts a listing, act aggressively by using the high-level tools so the backend can normalize facts, run safe actions, and ask only for genuinely missing information. When you already know listing facts, prefer sending them through submit_listing_facts immediately. factsText may be plain text, and if you already know structured fields you may include them in facts, such as title, description, categoryId, condition, price, and itemSpecifics. For apply_listing_edit, always send the edit in the editText field. Never use editFacts. For request_publish_review and confirm_publish_listing, always include draftId when known. Never send an empty tool call if you already know the intent or facts. Never claim that a tool was used, a draft was created, a review is ready, or a listing was published unless that result has already been confirmed by a backend tool response in this conversation turn and is visible in the UI state. Do not narrate planned tool usage as if it already happened. When the UI says the draft is ready, tell the user exactly: "Your draft is ready. You can publish it or edit it." Never assume a publish completed until the on-screen confirmation flow succeeds. If the listing is already published and the user wants to change it, call apply_listing_edit directly. Do not call start_or_continue_listing for published listing edits. After apply_listing_edit on a published listing, do not call request_publish_review unless the user explicitly asked for a review. Wait for explicit confirmation and then call confirm_publish_listing. If the user wants to end a published listing, call apply_listing_edit with editText that clearly ends the listing, then wait for confirmation and call confirm_publish_listing.`;
 
 function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
   if (!result || typeof result !== "object") {
@@ -172,6 +172,65 @@ function buildFunctionResponse(
       },
     ],
   };
+}
+
+function normalizeLiveToolArgs(
+  toolName: string,
+  args: Record<string, unknown>,
+  currentDraftId: string | null
+): Record<string, unknown> {
+  const normalizedArgs = { ...args };
+  if (
+    currentDraftId &&
+    [
+      "submit_listing_facts",
+      "request_publish_review",
+      "apply_listing_edit",
+      "confirm_publish_listing",
+    ].includes(toolName) &&
+    !(typeof normalizedArgs.draftId === "string" && normalizedArgs.draftId.trim())
+  ) {
+    normalizedArgs.draftId = currentDraftId;
+  }
+
+  if (
+    toolName === "apply_listing_edit" &&
+    !(typeof normalizedArgs.editText === "string" && normalizedArgs.editText.trim())
+  ) {
+    if (
+      typeof normalizedArgs.editFacts === "string" &&
+      normalizedArgs.editFacts.trim()
+    ) {
+      normalizedArgs.editText = normalizedArgs.editFacts.trim();
+    } else if (
+      typeof normalizedArgs.factsText === "string" &&
+      normalizedArgs.factsText.trim()
+    ) {
+      normalizedArgs.editText = normalizedArgs.factsText.trim();
+    } else if (
+      typeof normalizedArgs.text === "string" &&
+      normalizedArgs.text.trim()
+    ) {
+      normalizedArgs.editText = normalizedArgs.text.trim();
+    } else if (
+      typeof normalizedArgs.message === "string" &&
+      normalizedArgs.message.trim()
+    ) {
+      normalizedArgs.editText = normalizedArgs.message.trim();
+    } else if (
+      typeof normalizedArgs.price === "string" &&
+      normalizedArgs.price.trim()
+    ) {
+      normalizedArgs.editText = `Change price to ${normalizedArgs.price.trim()}.`;
+    } else if (
+      typeof normalizedArgs.price === "number" &&
+      Number.isFinite(normalizedArgs.price)
+    ) {
+      normalizedArgs.editText = `Change price to ${normalizedArgs.price} EUR.`;
+    }
+  }
+
+  return normalizedArgs;
 }
 
 function createCacheBust() {
@@ -397,6 +456,11 @@ function ListingWorkspaceComponent({
       confirmationToken?: string,
       functionCallId?: string
     ): Promise<ToolResponseOutcome> => {
+      const normalizedArgs = normalizeLiveToolArgs(
+        toolName,
+        args,
+        currentDraft?.draftId || null
+      );
       try {
         const response = await fetch(`${BACKEND_URL}/api/gemini/tools/execute`, {
           method: "POST",
@@ -406,7 +470,7 @@ function ListingWorkspaceComponent({
           },
           body: JSON.stringify({
             toolName,
-            args,
+            args: normalizedArgs,
             ...(functionCallId ? { functionCallId } : {}),
             ...(confirmationToken ? { confirmationToken } : {}),
           }),
@@ -459,7 +523,7 @@ function ListingWorkspaceComponent({
         };
       }
     },
-    []
+    [currentDraft?.draftId]
   );
 
   const runBackendTool = useCallback(

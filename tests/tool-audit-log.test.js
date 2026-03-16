@@ -65,3 +65,31 @@ test("tool audit logger normalizes errors before persistence", async () => {
   assert.equal(record.error.code, "INTERNAL_ERROR");
   assert.equal(record.error.message, "boom");
 });
+
+test("tool audit logger strips undefined nested fields before persistence", async () => {
+  const logger = createToolAuditLogger(createConfig());
+
+  const error = new Error("boom");
+  error.code = "TEST_ERROR";
+  error.details = undefined;
+
+  const record = await logger.record({
+    traceId: logger.createTraceId(),
+    sessionId: "session-1",
+    sellerKey: "seller-1",
+    eventType: "tool_failed",
+    status: "failed",
+    source: "backend_runtime",
+    error,
+    payload: {
+      route: "POST /api/gemini/tools/execute",
+      ignored: undefined,
+    },
+  });
+
+  assert.equal(record.error.code, "TEST_ERROR");
+  assert.equal("details" in record.error, false);
+  assert.deepEqual(record.payload, {
+    route: "POST /api/gemini/tools/execute",
+  });
+});

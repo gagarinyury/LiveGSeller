@@ -375,7 +375,7 @@ function createPublishListingService({
         draftId: linkedDraftRecord?.draftId || input.draftId || null,
         sku,
         offerId: createdOffer.offerId,
-        offerStatus: createdOffer.status,
+        offerStatus: "PUBLISHED",
         listingId,
         published: true,
         inventoryItemPayload,

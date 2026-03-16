@@ -80,6 +80,89 @@ function sanitizeText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function isGenericListingIntent(text) {
+  const normalized = sanitizeText(text).toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return [
+    "start a new listing.",
+    "start a new listing",
+    "continue this draft.",
+    "continue this draft",
+  ].includes(normalized);
+}
+
+function looksPhoneLike(text) {
+  const normalized = sanitizeText(text).toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return /(iphone|smartphone|mobile phone|téléphone|telephone|galaxy|pixel)/i.test(
+    normalized
+  );
+}
+
+function pickPreferredCategorySuggestion(categoryResult, latestUserMessage, agentContext) {
+  const suggestions = Array.isArray(categoryResult?.suggestions)
+    ? categoryResult.suggestions
+    : [];
+  if (suggestions.length === 0) {
+    return categoryResult?.bestSuggestion || null;
+  }
+
+  const draft = agentContext?.draft || {};
+  const phoneLikeSignals = [
+    latestUserMessage,
+    draft.title,
+    draft.itemType,
+    ...Object.keys(draft.itemSpecifics || {}),
+  ];
+  const isPhoneLike = phoneLikeSignals.some((value) => looksPhoneLike(value));
+  const preferredPhoneSuggestion = suggestions.find((entry) => {
+    const categoryId = sanitizeText(entry?.categoryId);
+    const categoryName = sanitizeText(entry?.categoryName).toLowerCase();
+    return (
+      categoryId === "9355" ||
+      /^(téléphones mobiles|telephones mobiles|mobile phones?)$/i.test(
+        categoryName
+      )
+    );
+  });
+  const bestSuggestionName = sanitizeText(
+    categoryResult?.bestSuggestion?.categoryName
+  ).toLowerCase();
+  const bestLooksAccessoryLike =
+    /(pièces|pieces|accessoires|coques|batteries|protecteurs)/i.test(
+      bestSuggestionName
+    );
+
+  if (preferredPhoneSuggestion && (isPhoneLike || bestLooksAccessoryLike)) {
+    return preferredPhoneSuggestion;
+  }
+
+  return categoryResult?.bestSuggestion || suggestions[0] || null;
+}
+
+function buildCategoryQuery(latestUserMessage, agentContext) {
+  const draftTitle = sanitizeText(agentContext?.draft?.title);
+  if (draftTitle) {
+    return draftTitle;
+  }
+  const messageText = sanitizeText(latestUserMessage);
+  if (!messageText || isGenericListingIntent(messageText)) {
+    return "";
+  }
+  const modelMatch = messageText.match(/\bmodel[: ]+([^.,]+(?:\s[^.,]+){0,5})/i);
+  const brandMatch = messageText.match(/\bbrand[: ]+([^.,]+)/i);
+  const modeledQuery = sanitizeText(modelMatch?.[1]);
+  const brandQuery = sanitizeText(brandMatch?.[1]);
+  if (modeledQuery) {
+    return sanitizeText(`${brandQuery} ${modeledQuery}`);
+  }
+  return messageText;
+}
+
 function pickConditionHint(text, allowed) {
   const normalized = text.toLowerCase();
   if (!normalized) {
@@ -160,7 +243,10 @@ function pickStructuredPrice(price) {
 }
 
 function normalizeItemSpecificKey(key) {
-  const normalized = sanitizeText(key).toLowerCase();
+  const normalized = sanitizeText(key)
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
   if (!normalized) {
     return null;
   }
@@ -224,18 +310,65 @@ function buildDraftPatchFromStructuredFacts(facts, allowedConditionValues = []) 
   return patch;
 }
 
+function normalizePlannerDraftPatch(patch, allowedConditionValues = []) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+    return {};
+  }
+
+  return {
+    ...patch,
+    ...buildDraftPatchFromStructuredFacts(patch, allowedConditionValues),
+    ...(patch.itemSpecifics && typeof patch.itemSpecifics === "object"
+      ? {
+          itemSpecifics: Object.fromEntries(
+            Object.entries(patch.itemSpecifics)
+              .map(([key, value]) => [normalizeItemSpecificKey(key), value])
+              .filter(([key]) => typeof key === "string" && key.length > 0)
+          ),
+        }
+      : {}),
+  };
+}
+
 function createLiveFlowService({
+  listingDraftStore,
   listingDraftLifecycleService,
   updateListingDraftService,
   validateListingDraftService,
   getUserListingsService,
   getListingDetailsService,
   publishListingService,
+  reviseListingService,
+  endListingService,
   agentContextBuilder,
   agentPlanner,
   agentStateMachine,
   internalActionRegistry,
 }) {
+  function detectPublishedLifecycleIntent(editText) {
+    const normalized = sanitizeText(editText).toLowerCase();
+    if (!normalized) {
+      return null;
+    }
+    if (
+      /\b(end|withdraw|stop selling|remove listing|take (it )?down|close listing)\b/i.test(
+        normalized
+      )
+    ) {
+      return "end_listing";
+    }
+    return "revise_listing";
+  }
+
+  async function updatePendingAction(draftId, sellerKey, pendingAction) {
+    if (!listingDraftStore || !draftId || !sellerKey) {
+      return null;
+    }
+    return listingDraftStore.update(draftId, sellerKey, () => ({
+      pendingAction: pendingAction || null,
+    }));
+  }
+
   async function executeInternalAction(toolName, args, context, actions) {
     const adapter = internalActionRegistry.get(toolName);
     if (!adapter) {
@@ -317,6 +450,116 @@ function createLiveFlowService({
     });
   }
 
+  async function runAutomaticReadinessActions({
+    draftId,
+    latestUserMessage,
+    context,
+    recentInternalActions,
+    categoryAttempted,
+    specificsFetchedForCategoryId,
+  }) {
+    if (!draftId) {
+      return {
+        actionTaken: false,
+        recentToolName: null,
+        recentToolResult: null,
+        categoryAttempted,
+        specificsFetchedForCategoryId,
+      };
+    }
+
+    const agentContext = await agentContextBuilder.build(
+      {
+        draftId,
+        latestUserMessage: latestUserMessage || undefined,
+      },
+      context
+    );
+    const summary = agentStateMachine.summarize({
+      ...agentContext,
+      latestUserMessage,
+    });
+
+    if (!summary.knownFacts.categoryId && !categoryAttempted) {
+      const query = buildCategoryQuery(latestUserMessage, agentContext);
+      if (query && internalActionRegistry.get("suggest_ebay_category")) {
+        const categoryResult = await executeInternalAction(
+          "suggest_ebay_category",
+          {
+            query,
+          },
+          context,
+          recentInternalActions
+        );
+        categoryAttempted = true;
+        const preferredSuggestion = pickPreferredCategorySuggestion(
+          categoryResult,
+          latestUserMessage,
+          agentContext
+        );
+        const categoryId = sanitizeText(preferredSuggestion?.categoryId);
+        if (categoryId) {
+          const updateResult = await executeInternalAction(
+            "update_listing_draft",
+            {
+              draftId,
+              patch: {
+                categoryId,
+              },
+            },
+            context,
+            recentInternalActions
+          );
+          return {
+            actionTaken: true,
+            recentToolName: "update_listing_draft",
+            recentToolResult: updateResult,
+            categoryAttempted,
+            specificsFetchedForCategoryId,
+          };
+        }
+
+        return {
+          actionTaken: true,
+          recentToolName: "suggest_ebay_category",
+          recentToolResult: categoryResult,
+          categoryAttempted,
+          specificsFetchedForCategoryId,
+        };
+      }
+    }
+
+    if (
+      summary.knownFacts.categoryId &&
+      specificsFetchedForCategoryId !== summary.knownFacts.categoryId &&
+      internalActionRegistry.get("get_required_item_specifics")
+    ) {
+      const specificsResult = await executeInternalAction(
+        "get_required_item_specifics",
+        {
+          categoryId: summary.knownFacts.categoryId,
+        },
+        context,
+        recentInternalActions
+      );
+      return {
+        actionTaken: true,
+        recentToolName: "get_required_item_specifics",
+        recentToolResult: specificsResult,
+        categoryAttempted,
+        specificsFetchedForCategoryId: summary.knownFacts.categoryId,
+      };
+    }
+
+    return {
+      actionTaken: false,
+      recentToolName: null,
+      recentToolResult: null,
+      categoryAttempted,
+      specificsFetchedForCategoryId,
+    };
+  }
+
   async function planAndApply({
     draftId,
     latestUserMessage,
@@ -329,8 +572,27 @@ function createLiveFlowService({
     let loopToolName = recentToolName || null;
     let loopToolResult = recentToolResult || null;
     let lastPlannerOutput = null;
+    let categoryAttempted = false;
+    let specificsFetchedForCategoryId = null;
 
     for (let iteration = 0; iteration < 4; iteration += 1) {
+      const automaticResult = await runAutomaticReadinessActions({
+        draftId: loopDraftId,
+        latestUserMessage,
+        context,
+        recentInternalActions,
+        categoryAttempted,
+        specificsFetchedForCategoryId,
+      });
+      categoryAttempted = automaticResult.categoryAttempted;
+      specificsFetchedForCategoryId =
+        automaticResult.specificsFetchedForCategoryId;
+      if (automaticResult.actionTaken) {
+        loopToolName = automaticResult.recentToolName;
+        loopToolResult = automaticResult.recentToolResult;
+        continue;
+      }
+
       const plannerInput = {
         draftId: loopDraftId || undefined,
         latestUserMessage: latestUserMessage || undefined,
@@ -350,11 +612,15 @@ function createLiveFlowService({
         planned.output.draftPatch &&
         Object.keys(planned.output.draftPatch).length > 0
       ) {
+        const normalizedDraftPatch = normalizePlannerDraftPatch(
+          planned.output.draftPatch,
+          summary.allowedConditionValues || []
+        );
         loopToolResult = await executeInternalAction(
           "update_listing_draft",
           {
             draftId: loopDraftId,
-            patch: planned.output.draftPatch,
+            patch: normalizedDraftPatch,
           },
           context,
           recentInternalActions
@@ -480,6 +746,26 @@ function createLiveFlowService({
   }
 
   async function requestPublishReview(args, context) {
+    const recentInternalActions = [];
+    const automaticResult = await runAutomaticReadinessActions({
+      draftId: args.draftId,
+      latestUserMessage: null,
+      context,
+      recentInternalActions,
+      categoryAttempted: false,
+      specificsFetchedForCategoryId: null,
+    });
+    if (automaticResult.actionTaken) {
+      await runAutomaticReadinessActions({
+        draftId: args.draftId,
+        latestUserMessage: null,
+        context,
+        recentInternalActions,
+        categoryAttempted: automaticResult.categoryAttempted,
+        specificsFetchedForCategoryId:
+          automaticResult.specificsFetchedForCategoryId,
+      });
+    }
     const initialAgentContext = await agentContextBuilder.build(
       {
         draftId: args.draftId,
@@ -513,16 +799,58 @@ function createLiveFlowService({
         nextQuestion == null
           ? "The listing draft is ready for review."
           : "The listing draft still needs more information before publish.",
-      recentInternalActions: [],
+      recentInternalActions,
     });
   }
 
   async function applyListingEdit(args, context) {
-    return planAndApply({
+    const existingRecord = await listingDraftLifecycleService.get(
+      { draftId: args.draftId },
+      context
+    );
+    const isPublishedListing =
+      existingRecord?.status === "published" && Boolean(existingRecord?.offerId);
+
+    if (isPublishedListing) {
+      const publishedIntent = detectPublishedLifecycleIntent(args.editText);
+      if (publishedIntent === "end_listing") {
+        await updatePendingAction(args.draftId, context.sellerKey, {
+          type: "end_listing",
+          offerId: existingRecord.offerId,
+          requestedAt: new Date().toISOString(),
+        });
+        return finalizeFlowState({
+          draftId: args.draftId,
+          context,
+          nextQuestion: "Do you want me to end this listing now?",
+          reasonSummary:
+            "The live listing is ready to be withdrawn as soon as you confirm.",
+          recentInternalActions: [],
+        });
+      }
+    }
+
+    const result = await planAndApply({
       draftId: args.draftId,
       latestUserMessage: sanitizeText(args.editText),
       context,
     });
+
+    if (isPublishedListing && result.validation.valid) {
+      await updatePendingAction(args.draftId, context.sellerKey, {
+        type: "revise_listing",
+        offerId: existingRecord.offerId,
+        requestedAt: new Date().toISOString(),
+      });
+      return flowStateSchema.parse({
+        ...result,
+        nextQuestion: "Do you want me to apply this change to the live listing now?",
+        reasonSummary:
+          "The draft changes are ready to be applied to the published listing once you confirm.",
+      });
+    }
+
+    return result;
   }
 
   async function confirmPublishListing(args, context) {
@@ -532,6 +860,67 @@ function createLiveFlowService({
         code: "PUBLISH_CONFIRMATION_REQUIRED",
         message: "confirm_publish_listing requires confirmed=true.",
       });
+    }
+    if (args.draftId && listingDraftStore) {
+      const existingRecord = await listingDraftStore.getById(args.draftId);
+      if (existingRecord?.sellerKey === context.sellerKey && existingRecord.offerId) {
+        const pendingType = existingRecord.pendingAction?.type || null;
+        if (
+          pendingType === "end_listing" &&
+          endListingService &&
+          existingRecord.status === "published"
+        ) {
+          const result = await endListingService.end(
+            {
+              offerId: existingRecord.offerId,
+              confirmed: true,
+            },
+            context
+          );
+          await listingDraftStore.update(args.draftId, context.sellerKey, (record) => ({
+            ...record,
+            status: "ended",
+            draft: {
+              ...(record?.draft || {}),
+              status: "ended",
+            },
+          }));
+          await updatePendingAction(args.draftId, context.sellerKey, null);
+          return result;
+        }
+
+        if (
+          pendingType === "revise_listing" &&
+          existingRecord.status === "published" &&
+          reviseListingService
+        ) {
+          const result = await reviseListingService.revise(
+            {
+              offerId: existingRecord.offerId,
+              draftId: existingRecord.draftId,
+              confirmed: true,
+            },
+            context
+          );
+          await updatePendingAction(args.draftId, context.sellerKey, null);
+          return result;
+        }
+
+        if (existingRecord.status === "published") {
+          throw new AppError({
+            status: 400,
+            code: "PENDING_ACTION_REQUIRED",
+            message:
+              "Published listings require a staged revise or end action before confirmation.",
+            details: {
+              draftId: args.draftId,
+              offerId: existingRecord.offerId,
+              status: existingRecord.status,
+              pendingAction: existingRecord.pendingAction || null,
+            },
+          });
+        }
+      }
     }
     return publishListingService.publish(
       {

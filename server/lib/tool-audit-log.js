@@ -114,12 +114,29 @@ function normalizeError(error) {
   if (!error) {
     return null;
   }
-  return {
+  const normalized = {
     code: error.code || "INTERNAL_ERROR",
     message:
       error.message || (typeof error === "string" ? error : "Unexpected error."),
-    details: error.details,
   };
+  if (error.details !== undefined) {
+    normalized.details = error.details;
+  }
+  return normalized;
+}
+
+function stripUndefinedDeep(value) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripUndefinedDeep(entry));
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, stripUndefinedDeep(entry)])
+    );
+  }
+  return value;
 }
 
 function createToolAuditLogger(config) {
@@ -130,11 +147,13 @@ function createToolAuditLogger(config) {
   }
 
   async function record(input) {
-    const event = auditEventSchema.parse({
-      ...input,
-      error: normalizeError(input.error),
-      timestamp: input.timestamp || new Date().toISOString(),
-    });
+    const event = auditEventSchema.parse(
+      stripUndefinedDeep({
+        ...input,
+        error: normalizeError(input.error),
+        timestamp: input.timestamp || new Date().toISOString(),
+      })
+    );
     const record = await store.create(event);
     console.log(
       JSON.stringify({

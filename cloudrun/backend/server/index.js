@@ -256,14 +256,17 @@ const internalActionRegistry = createInternalActionRegistry({
   validateListingDraftService,
 });
 const liveFlowService = createLiveFlowService({
+  listingDraftStore,
   agentContextBuilder,
   agentPlanner,
   agentStateMachine,
+  endListingService,
   getListingDetailsService,
   getUserListingsService,
   internalActionRegistry,
   listingDraftLifecycleService,
   publishListingService,
+  reviseListingService,
   updateListingDraftService,
   validateListingDraftService,
 });

@@ -388,7 +388,28 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
         throw error;
       }
       if (error instanceof ZodError) {
-        throw error;
+        const normalizedOutputError = new AppError({
+          status: 500,
+          code: "INVALID_GEMINI_TOOL_OUTPUT",
+          message: "Gemini tool output did not match the declared schema.",
+          details: error.flatten(),
+        });
+        await auditLogger.record({
+          traceId: confirmedTraceId,
+          sessionId: context.sessionId,
+          sellerKey: context.sellerKey,
+          functionCallId: functionCallId || null,
+          toolName,
+          eventType: "tool_failed",
+          status: "failed",
+          source: "backend_runtime",
+          error: normalizedOutputError,
+          payload: {
+            rawArgs: args || {},
+            confirmationTokenPresent: Boolean(confirmationToken),
+          },
+        });
+        throw normalizedOutputError;
       }
       await auditLogger.record({
         traceId: confirmedTraceId,

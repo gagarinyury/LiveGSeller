@@ -197,8 +197,8 @@ test("Gemini tool routes enforce auth, validation, and confirmation boundaries",
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        toolName: "start_or_continue_listing",
-        args: { title: "iPhone 13" },
+        toolName: "submit_listing_facts",
+        args: { facts: { price: 500 } },
       }),
     });
     const invalidPayload = await invalidResponse.json();

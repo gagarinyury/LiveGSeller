@@ -26,6 +26,9 @@ function normalizePriceValue(value) {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
     return String(value);
   }
+  if (typeof value === "string" && value.trim()) {
+    return value.trim();
+  }
   if (value && typeof value === "object") {
     const numeric = value.value;
     const currency =
@@ -44,23 +47,76 @@ function normalizeFactsObject(value) {
     return undefined;
   }
 
-  const facts = { ...value };
+  const facts = {};
+  if (pickFirstNonEmptyString([value.title])) {
+    facts.title = pickFirstNonEmptyString([value.title]);
+  }
+  if (pickFirstNonEmptyString([value.description])) {
+    facts.description = pickFirstNonEmptyString([value.description]);
+  }
+  if (pickFirstNonEmptyString([value.categoryId])) {
+    facts.categoryId = pickFirstNonEmptyString([value.categoryId]);
+  }
+  if (pickFirstNonEmptyString([value.condition])) {
+    facts.condition = pickFirstNonEmptyString([value.condition]);
+  }
+  if (
+    normalizePriceValue(value.price) &&
+    (typeof value.price === "number" ||
+      (value.price &&
+        typeof value.price === "object" &&
+        typeof value.price.value === "number" &&
+        Number.isFinite(value.price.value)))
+  ) {
+    if (typeof value.price === "number") {
+      facts.price = value.price;
+    } else if (
+      value.price &&
+      typeof value.price === "object" &&
+      typeof value.price.value === "number" &&
+      Number.isFinite(value.price.value)
+    ) {
+      facts.price = {
+        value: value.price.value,
+        ...(typeof value.price.currency === "string" && value.price.currency.trim()
+          ? { currency: value.price.currency.trim() }
+          : {}),
+      };
+    }
+  }
+  if (value.itemSpecifics && typeof value.itemSpecifics === "object") {
+    const normalizedItemSpecifics = Object.fromEntries(
+      Object.entries(value.itemSpecifics).filter(([, rawValue]) => {
+        if (typeof rawValue === "string") {
+          return rawValue.trim().length > 0;
+        }
+        if (typeof rawValue === "number") {
+          return Number.isFinite(rawValue);
+        }
+        return typeof rawValue === "boolean";
+      })
+    );
+    if (Object.keys(normalizedItemSpecifics).length > 0) {
+      facts.itemSpecifics = normalizedItemSpecifics;
+    }
+  }
+
   const segments = [
-    pickFirstNonEmptyString([facts.title]),
-    pickFirstNonEmptyString([facts.description]),
-    pickFirstNonEmptyString([facts.categoryId])
-      ? `category ${String(facts.categoryId).trim()}`
+    pickFirstNonEmptyString([value.title]),
+    pickFirstNonEmptyString([value.description]),
+    pickFirstNonEmptyString([value.categoryId])
+      ? `category ${String(value.categoryId).trim()}`
       : undefined,
-    pickFirstNonEmptyString([facts.condition])
-      ? `condition ${String(facts.condition).trim()}`
+    pickFirstNonEmptyString([value.condition])
+      ? `condition ${String(value.condition).trim()}`
       : undefined,
-    normalizePriceValue(facts.price)
-      ? `price ${normalizePriceValue(facts.price)}`
+    normalizePriceValue(value.price)
+      ? `price ${normalizePriceValue(value.price)}`
       : undefined,
   ];
 
-  if (facts.itemSpecifics && typeof facts.itemSpecifics === "object") {
-    for (const [key, rawValue] of Object.entries(facts.itemSpecifics)) {
+  if (value.itemSpecifics && typeof value.itemSpecifics === "object") {
+    for (const [key, rawValue] of Object.entries(value.itemSpecifics)) {
       if (typeof rawValue === "string" && rawValue.trim()) {
         segments.push(`${key} ${rawValue.trim()}`);
       } else if (typeof rawValue === "number" && Number.isFinite(rawValue)) {
@@ -73,9 +129,31 @@ function normalizeFactsObject(value) {
 
   const factsText = segments.filter(Boolean).join(". ");
   return {
-    facts,
+    facts: Object.keys(facts).length > 0 ? facts : undefined,
     factsText: factsText || undefined,
   };
+}
+
+function extractStructuredFactsCandidate(args) {
+  if (!args || typeof args !== "object") {
+    return undefined;
+  }
+
+  const candidate = {};
+  for (const key of [
+    "title",
+    "description",
+    "categoryId",
+    "condition",
+    "price",
+    "itemSpecifics",
+  ]) {
+    if (args[key] !== undefined) {
+      candidate[key] = args[key];
+    }
+  }
+
+  return Object.keys(candidate).length > 0 ? candidate : undefined;
 }
 
 function normalizeStartOrContinueListingArgs(rawArgs) {
@@ -97,13 +175,14 @@ function normalizeStartOrContinueListingArgs(rawArgs) {
       ? { intentText }
       : draftId
         ? { intentText: "Continue this draft." }
-        : {}),
+        : { intentText: "Start a new listing." }),
   };
 }
 
 function normalizeSubmitListingFactsArgs(rawArgs) {
   const args = rawArgs && typeof rawArgs === "object" ? { ...rawArgs } : {};
-  const normalizedObjectFacts = normalizeFactsObject(args.facts);
+  const structuredFactsCandidate = args.facts || extractStructuredFactsCandidate(args);
+  const normalizedObjectFacts = normalizeFactsObject(structuredFactsCandidate);
   const factsText = pickFirstNonEmptyString([
     args.factsText,
     normalizedObjectFacts?.factsText,
@@ -121,7 +200,46 @@ function normalizeSubmitListingFactsArgs(rawArgs) {
   };
 }
 
+function normalizeApplyListingEditArgs(rawArgs) {
+  const args = rawArgs && typeof rawArgs === "object" ? { ...rawArgs } : {};
+  const draftId = pickFirstNonEmptyString([args.draftId]);
+  const structuredFactsCandidate = args.facts || extractStructuredFactsCandidate(args);
+  const normalizedObjectFacts = normalizeFactsObject(structuredFactsCandidate);
+  const editText = pickFirstNonEmptyString([
+    args.editText,
+    args.editFacts,
+    args.factsText,
+    normalizedObjectFacts?.factsText,
+    normalizeFactsValue(args.facts),
+    normalizeFactsValue(args.fact),
+    normalizeFactsValue(args.text),
+    normalizeFactsValue(args.message),
+    normalizeFactsValue(args.utterance),
+    normalizePriceValue(args.price)
+      ? `Change price to ${normalizePriceValue(args.price)}.`
+      : undefined,
+  ]);
+
+  return {
+    ...(draftId ? { draftId } : {}),
+    ...(editText ? { editText } : {}),
+  };
+}
+
+function normalizeRequestPublishReviewArgs(rawArgs) {
+  const args = rawArgs && typeof rawArgs === "object" ? { ...rawArgs } : {};
+  const draftId = pickFirstNonEmptyString([
+    args.draftId,
+    args.id,
+    args.listingDraftId,
+  ]);
+
+  return draftId ? { draftId } : {};
+}
+
 module.exports = {
+  normalizeApplyListingEditArgs,
+  normalizeRequestPublishReviewArgs,
   normalizeStartOrContinueListingArgs,
   normalizeSubmitListingFactsArgs,
 };
