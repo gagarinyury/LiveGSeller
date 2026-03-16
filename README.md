@@ -64,6 +64,38 @@ CI=true npm test -- --runInBand
 - do not point `REACT_APP_BACKEND_URL` at a different origin in production
 - known future work: investigate account-specific onboarding failures that happen after successful OAuth on some seller accounts
 
+## Verified Gemini Model IDs
+
+These model ids were verified against the live `GET /v1beta/models` API using the project's Gemini API key on `2026-03-16`. Use these exact ids instead of inventing names.
+
+Recommended defaults for this app:
+
+- live voice model:
+  - `models/gemini-2.5-flash-native-audio-latest`
+- planner model:
+  - `models/gemini-3.1-flash-lite-preview`
+- stable planner fallback:
+  - `models/gemini-2.5-flash-lite`
+
+Other verified available Gemini ids relevant to this project:
+
+- `models/gemini-2.5-flash`
+- `models/gemini-2.5-pro`
+- `models/gemini-2.5-flash-lite`
+- `models/gemini-3-flash-preview`
+- `models/gemini-3.1-pro-preview`
+- `models/gemini-3.1-pro-preview-customtools`
+- `models/gemini-3.1-flash-lite-preview`
+- `models/gemini-2.5-flash-native-audio-latest`
+- `models/gemini-2.5-flash-native-audio-preview-09-2025`
+- `models/gemini-2.5-flash-native-audio-preview-12-2025`
+
+Operational rule:
+
+- do not guess model names like `gemini-3.1-flash-lite`
+- check the live models endpoint first or use the exact ids listed above
+- if live sessions become unstable, treat the live model and ephemeral session path as first suspects before blaming eBay tools
+
 ## Logging And Debugging
 
 Production logging now lives on the unified backend service:
