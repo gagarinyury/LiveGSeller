@@ -1,0 +1,79 @@
+digraph LiveGSellerArchitecture {
+  graph [
+    rankdir=LR,
+    pad="0.35",
+    nodesep="0.45",
+    ranksep="0.8",
+    bgcolor="transparent",
+    fontname="Helvetica"
+  ];
+
+  node [
+    shape=box,
+    style="rounded,filled",
+    fontname="Helvetica",
+    fontsize=12,
+    color="#D7DEEB",
+    fillcolor="#FFFFFF",
+    fontcolor="#172033",
+    margin="0.18,0.12"
+  ];
+
+  edge [
+    color="#6B7A96",
+    penwidth=1.6,
+    arrowsize=0.8,
+    fontname="Helvetica",
+    fontsize=10,
+    fontcolor="#51607A"
+  ];
+
+  subgraph cluster_frontend {
+    label="Frontend";
+    color="#D8E2F5";
+    style="rounded,filled";
+    fillcolor="#F7FAFF";
+
+    user [label="Seller\n(camera, voice, photos)", shape=box, fillcolor="#EEF3FF", color="#C8D8FF"];
+    app [label="LiveGSeller Web App\nReact + TypeScript", fillcolor="#FFFFFF", color="#C8D8FF"];
+    controls [label="Preview + Controls\ncamera, mic, upload,\nscreen share, review UI", fillcolor="#FFFFFF", color="#C8D8FF"];
+  }
+
+  subgraph cluster_google {
+    label="Google AI + Cloud";
+    color="#D7E8DC";
+    style="rounded,filled";
+    fillcolor="#F5FBF6";
+
+    gemini [label="Gemini Live API\nGoogle GenAI SDK", fillcolor="#F3EEFF", color="#D6C7FF"];
+    cloudrun [label="Node.js + Express Backend\nCloud Run", fillcolor="#FFFFFF", color="#BFE5CE"];
+    firestore [label="Firestore\nseller sessions, drafts,\naudit state", fillcolor="#FFFFFF", color="#BFE5CE"];
+    storage [label="Cloud Storage\nlisting photos", fillcolor="#FFFFFF", color="#BFE5CE"];
+  }
+
+  subgraph cluster_backend_logic {
+    label="Backend Logic";
+    color="#E4E8F0";
+    style="rounded,filled";
+    fillcolor="#FAFBFD";
+
+    runtime [label="High-level Tool Runtime\n5 public tools only", fillcolor="#FFFFFF", color="#D7DEEB"];
+    planner [label="Planner + Validation\ncategory, specifics,\nconfirmation gates", fillcolor="#FFFFFF", color="#D7DEEB"];
+  }
+
+  ebay [label="eBay Sell APIs\nlisting lifecycle", fillcolor="#FFF8EC", color="#F1D08C"];
+
+  user -> controls [label="shows item,\nspeaks facts"];
+  controls -> app [label="media + UI state"];
+  app -> gemini [label="live audio / tool calls"];
+  app -> cloudrun [label="/api, /auth, /media"];
+  gemini -> cloudrun [label="tool execution"];
+  cloudrun -> runtime [label="public live tools"];
+  runtime -> planner [label="draft orchestration"];
+  planner -> firestore [label="store drafts,\nstate, audits"];
+  cloudrun -> storage [label="photo upload / fetch"];
+  planner -> ebay [label="publish, revise,\nend listing"];
+  ebay -> planner [label="listing status,\nvalidation errors"];
+  firestore -> cloudrun [label="seller-scoped data"];
+  storage -> cloudrun [label="media URLs / streams"];
+}
