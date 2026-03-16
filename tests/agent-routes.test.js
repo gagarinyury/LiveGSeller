@@ -188,3 +188,51 @@ test("agent live-event and trace endpoints persist and return session-scoped aud
     assert.equal(tracePayload.items[0].traceId, "trace-1");
   });
 });
+
+test("agent live-event accepts tool response lifecycle events with distinct statuses", async () => {
+  const { app } = createApp();
+
+  await withServer(app, async (baseUrl) => {
+    const startedResponse = await fetch(`${baseUrl}/api/agent/live-event`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        traceId: "trace-tool-response",
+        functionCallId: "fc-1",
+        toolName: "start_or_continue_listing",
+        eventType: "live_tool_response_send_started",
+        payload: {
+          responseKind: "success",
+        },
+      }),
+    });
+    const startedPayload = await startedResponse.json();
+
+    assert.equal(startedResponse.status, 201);
+    assert.equal(startedPayload.ok, true);
+    assert.equal(startedPayload.event.status, "started");
+
+    const failedResponse = await fetch(`${baseUrl}/api/agent/live-event`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        traceId: "trace-tool-response",
+        functionCallId: "fc-1",
+        toolName: "start_or_continue_listing",
+        eventType: "live_tool_response_send_failed",
+        payload: {
+          responseKind: "success",
+        },
+        error: {
+          code: "LIVE_TOOL_RESPONSE_SEND_FAILED",
+          message: "socket closed",
+        },
+      }),
+    });
+    const failedPayload = await failedResponse.json();
+
+    assert.equal(failedResponse.status, 201);
+    assert.equal(failedPayload.ok, true);
+    assert.equal(failedPayload.event.status, "failed");
+  });
+});

@@ -230,6 +230,16 @@ test("executes a public review tool call and returns the tool response to Gemini
   expect(mockAgent.requestPlanNextStep).not.toHaveBeenCalled();
   expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
     expect.objectContaining({
+      eventType: "live_tool_response_send_started",
+      functionCallId: "fc-1",
+      toolName: "request_publish_review",
+      payload: expect.objectContaining({
+        responseKind: "success",
+      }),
+    })
+  );
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
       eventType: "live_tool_response_sent",
       functionCallId: "fc-1",
       toolName: "request_publish_review",
@@ -314,6 +324,16 @@ test("shows confirmation UI for confirm_publish_listing and supports reject/conf
   });
   expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
     expect.objectContaining({
+      eventType: "live_tool_response_send_started",
+      functionCallId: "fc-2",
+      toolName: "confirm_publish_listing",
+      payload: expect.objectContaining({
+        responseKind: "cancelled",
+      }),
+    })
+  );
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
       eventType: "live_tool_response_sent",
       functionCallId: "fc-2",
       toolName: "confirm_publish_listing",
@@ -387,6 +407,16 @@ test("shows confirmation UI for confirm_publish_listing and supports reject/conf
       ],
     });
   });
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventType: "live_tool_response_send_started",
+      functionCallId: "fc-3",
+      toolName: "confirm_publish_listing",
+      payload: expect.objectContaining({
+        responseKind: "success",
+      }),
+    })
+  );
   expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
     expect.objectContaining({
       eventType: "live_tool_response_sent",

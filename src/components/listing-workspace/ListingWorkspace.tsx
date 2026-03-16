@@ -178,6 +178,40 @@ function createCacheBust() {
   return `${Date.now()}`;
 }
 
+async function recordToolResponseEvent(
+  agent: ReturnType<typeof useAgentOrchestrator>,
+  {
+    eventType,
+    traceId,
+    draftId,
+    functionCallId,
+    toolName,
+    payload,
+    error,
+  }: {
+    eventType:
+      | "live_tool_response_send_started"
+      | "live_tool_response_sent"
+      | "live_tool_response_send_failed";
+    traceId?: string | null;
+    draftId: string | null;
+    functionCallId: string | null;
+    toolName: string;
+    payload: Record<string, unknown>;
+    error?: { code: string; message: string; details?: unknown } | null;
+  }
+) {
+  await agent.recordLiveEvent({
+    eventType,
+    traceId: traceId || agent.traceId,
+    draftId,
+    functionCallId,
+    toolName,
+    payload,
+    error: error || undefined,
+  });
+}
+
 function isReviewReady(
   draft: WorkspaceDraft | null,
   validation: WorkspaceValidation | null
@@ -516,24 +550,53 @@ function ListingWorkspaceComponent({
       if (outcome.kind === "success") {
         applyToolResult(toolName, outcome.result);
         void agent.observeTrace(outcome.traceId);
-        void agent.recordLiveEvent({
-          eventType: "live_tool_response_sent",
-          traceId: outcome.traceId || agent.traceId,
-          draftId:
-            typeof outcome.result?.draftId === "string"
-              ? outcome.result.draftId
-              : currentDraft?.draftId || null,
-          functionCallId: functionCall.id || null,
-          toolName,
-          payload: {
-            responseKind: "success",
-          },
-        });
-        client.sendToolResponse(
-          buildFunctionResponse(functionCall, {
-            output: outcome.result,
-          })
-        );
+        const draftId =
+          typeof outcome.result?.draftId === "string"
+            ? outcome.result.draftId
+            : currentDraft?.draftId || null;
+        const functionCallId = functionCall.id || null;
+        try {
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_send_started",
+            traceId: outcome.traceId || agent.traceId,
+            draftId,
+            functionCallId,
+            toolName,
+            payload: {
+              responseKind: "success",
+            },
+          });
+          client.sendToolResponse(
+            buildFunctionResponse(functionCall, {
+              output: outcome.result,
+            })
+          );
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_sent",
+            traceId: outcome.traceId || agent.traceId,
+            draftId,
+            functionCallId,
+            toolName,
+            payload: {
+              responseKind: "success",
+            },
+          });
+        } catch (error) {
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_send_failed",
+            traceId: outcome.traceId || agent.traceId,
+            draftId,
+            functionCallId,
+            toolName,
+            payload: {
+              responseKind: "success",
+            },
+            error: {
+              code: "LIVE_TOOL_RESPONSE_SEND_FAILED",
+              message: error instanceof Error ? error.message : String(error),
+            },
+          });
+        }
         return;
       }
 
@@ -549,22 +612,53 @@ function ListingWorkspaceComponent({
         return;
       }
 
-      void agent.recordLiveEvent({
-        eventType: "live_tool_response_sent",
-        traceId: outcome.traceId || agent.traceId,
-        draftId: currentDraft?.draftId || null,
-        functionCallId: functionCall.id || null,
-        toolName,
-        payload: {
-          responseKind: "error",
-          code: outcome.error.code,
-        },
-      });
-      client.sendToolResponse(
-        buildFunctionResponse(functionCall, {
-          error: outcome.error,
-        })
-      );
+      const draftId = currentDraft?.draftId || null;
+      const functionCallId = functionCall.id || null;
+      try {
+        await recordToolResponseEvent(agent, {
+          eventType: "live_tool_response_send_started",
+          traceId: outcome.traceId || agent.traceId,
+          draftId,
+          functionCallId,
+          toolName,
+          payload: {
+            responseKind: "error",
+            code: outcome.error.code,
+          },
+        });
+        client.sendToolResponse(
+          buildFunctionResponse(functionCall, {
+            error: outcome.error,
+          })
+        );
+        await recordToolResponseEvent(agent, {
+          eventType: "live_tool_response_sent",
+          traceId: outcome.traceId || agent.traceId,
+          draftId,
+          functionCallId,
+          toolName,
+          payload: {
+            responseKind: "error",
+            code: outcome.error.code,
+          },
+        });
+      } catch (error) {
+        await recordToolResponseEvent(agent, {
+          eventType: "live_tool_response_send_failed",
+          traceId: outcome.traceId || agent.traceId,
+          draftId,
+          functionCallId,
+          toolName,
+          payload: {
+            responseKind: "error",
+            code: outcome.error.code,
+          },
+          error: {
+            code: "LIVE_TOOL_RESPONSE_SEND_FAILED",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        });
+      }
       void agent.observeTrace(outcome.traceId);
     },
     [
@@ -849,33 +943,64 @@ function ListingWorkspaceComponent({
       activePendingConfirmation.origin === "toolcall" &&
       activePendingConfirmation.functionCallId
     ) {
-      void agent.recordLiveEvent({
-        eventType: "live_tool_response_sent",
-        traceId: agent.traceId,
-        draftId: currentDraft?.draftId || null,
-        functionCallId: activePendingConfirmation.functionCallId,
-        toolName: activePendingConfirmation.toolName,
-        payload: {
-          responseKind: "cancelled",
-          code: "USER_CANCELLED",
-        },
-      });
-      client.sendToolResponse(
-        buildFunctionResponse(
-          {
-            id: activePendingConfirmation.functionCallId,
-            name: activePendingConfirmation.toolName,
-          },
-          {
-            output: {
-              ok: false,
-              cancelled: true,
+      void (async () => {
+        try {
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_send_started",
+            traceId: agent.traceId,
+            draftId: currentDraft?.draftId || null,
+            functionCallId: activePendingConfirmation.functionCallId,
+            toolName: activePendingConfirmation.toolName,
+            payload: {
+              responseKind: "cancelled",
               code: "USER_CANCELLED",
-              message: "The user declined this destructive action.",
             },
-          }
-        )
-      );
+          });
+          client.sendToolResponse(
+            buildFunctionResponse(
+              {
+                id: activePendingConfirmation.functionCallId,
+                name: activePendingConfirmation.toolName,
+              },
+              {
+                output: {
+                  ok: false,
+                  cancelled: true,
+                  code: "USER_CANCELLED",
+                  message: "The user declined this destructive action.",
+                },
+              }
+            )
+          );
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_sent",
+            traceId: agent.traceId,
+            draftId: currentDraft?.draftId || null,
+            functionCallId: activePendingConfirmation.functionCallId,
+            toolName: activePendingConfirmation.toolName,
+            payload: {
+              responseKind: "cancelled",
+              code: "USER_CANCELLED",
+            },
+          });
+        } catch (error) {
+          await recordToolResponseEvent(agent, {
+            eventType: "live_tool_response_send_failed",
+            traceId: agent.traceId,
+            draftId: currentDraft?.draftId || null,
+            functionCallId: activePendingConfirmation.functionCallId,
+            toolName: activePendingConfirmation.toolName,
+            payload: {
+              responseKind: "cancelled",
+              code: "USER_CANCELLED",
+            },
+            error: {
+              code: "LIVE_TOOL_RESPONSE_SEND_FAILED",
+              message: error instanceof Error ? error.message : String(error),
+            },
+          });
+        }
+      })();
     }
     setPendingConfirmations((previous) => previous.slice(1));
   }, [activePendingConfirmation, agent, client, currentDraft?.draftId]);
