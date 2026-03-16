@@ -475,3 +475,120 @@ test("Gemini runtime logs confirmation token rejection events for invalid tokens
     )
   );
 });
+
+test("Gemini runtime rejects unexpected listing fields on create_listing_draft", async () => {
+  const registry = createGeminiToolRegistry(createRegistryServices());
+  const auditLogger = createRecordingAuditLogger();
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  await assert.rejects(
+    () =>
+      runtime.execute(
+        {
+          toolName: "create_listing_draft",
+          args: {
+            title: "iPhone 13 Pro Max",
+            condition_id: 3000,
+          },
+        },
+        {
+          sessionId: "session-1",
+          sellerKey: "seller-1",
+        }
+      ),
+    (error) => {
+      assert.equal(error.name, "ZodError");
+      return true;
+    }
+  );
+
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_failed" &&
+        record.toolName === "create_listing_draft" &&
+        record.error?.code === "INVALID_GEMINI_TOOL_INPUT"
+    )
+  );
+});
+
+test("Gemini runtime suppresses duplicate tool execution for the same functionCallId", async () => {
+  let attachCalls = 0;
+  const services = createRegistryServices();
+  services.mediaAssetsService = {
+    ...services.mediaAssetsService,
+    async attach() {
+      attachCalls += 1;
+      return {
+        draftId: "draft-1",
+        mediaAssetIds: ["asset-1"],
+        photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+        attachedAssets: [
+          {
+            assetId: "asset-1",
+            draftId: "draft-1",
+            assetName: "photo-1.jpg",
+            url: "https://cdn.example.com/media/listing-photos/photo-1.jpg",
+            mimeType: "image/jpeg",
+            contentLength: 100,
+            originalFileName: "photo-1.jpg",
+            updatedAt: "2026-03-16T00:00:00.000Z",
+            createdAt: "2026-03-16T00:00:00.000Z",
+          },
+        ],
+      };
+    },
+  };
+
+  const auditLogger = createRecordingAuditLogger();
+  const registry = createGeminiToolRegistry(services);
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  const first = await runtime.execute(
+    {
+      toolName: "attach_media_to_draft",
+      args: {
+        draftId: "draft-1",
+        assetIds: ["asset-1"],
+      },
+      functionCallId: "fc-attach-1",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  const second = await runtime.execute(
+    {
+      toolName: "attach_media_to_draft",
+      args: {
+        draftId: "draft-1",
+        assetIds: ["asset-1"],
+      },
+      functionCallId: "fc-attach-1",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(attachCalls, 1);
+  assert.deepEqual(second.result, first.result);
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_duplicate_ignored" &&
+        record.toolName === "attach_media_to_draft"
+    )
+  );
+});

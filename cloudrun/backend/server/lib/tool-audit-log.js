@@ -40,6 +40,11 @@ class InMemoryToolAuditStore {
       .filter((record) => !filters.traceId || record.traceId === filters.traceId)
       .filter((record) => !filters.draftId || record.draftId === filters.draftId)
       .filter((record) => !filters.toolName || record.toolName === filters.toolName)
+      .filter(
+        (record) =>
+          !filters.functionCallId ||
+          record.functionCallId === filters.functionCallId
+      )
       .sort((left, right) => String(right.timestamp).localeCompare(String(left.timestamp)))
       .slice(0, filters.limit);
   }
@@ -82,6 +87,11 @@ class FirestoreToolAuditStore {
       .filter((record) => !filters.traceId || record.traceId === filters.traceId)
       .filter((record) => !filters.draftId || record.draftId === filters.draftId)
       .filter((record) => !filters.toolName || record.toolName === filters.toolName)
+      .filter(
+        (record) =>
+          !filters.functionCallId ||
+          record.functionCallId === filters.functionCallId
+      )
       .sort((left, right) => String(right.timestamp).localeCompare(String(left.timestamp)))
       .slice(0, filters.limit);
   }

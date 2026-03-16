@@ -50,6 +50,53 @@ test("agent state machine asks only for still-missing fields and proposes safe n
   assert.match(plan.nextQuestion, /price/i);
 });
 
+test("agent state machine creates a draft first and folds safe tool results into draft patches", () => {
+  const stateMachine = createAgentStateMachine();
+  const summary = stateMachine.summarize({
+    draftId: null,
+    draft: {
+      title: "",
+      categoryId: null,
+      condition: null,
+      price: null,
+      description: "",
+      photos: [],
+      itemSpecifics: {},
+    },
+    validation: {
+      valid: false,
+      recommendedStatus: "draft",
+      missingFields: ["title", "categoryId", "price"],
+      missingAspectNames: [],
+      warnings: [],
+    },
+    requiredAspectNames: [],
+    sellerReadiness: {
+      completed: true,
+    },
+    latestUserMessage: "iPhone 13 Pro Max",
+  });
+
+  assert.ok(summary.allowedNextTools.includes("create_listing_draft"));
+
+  const plan = stateMachine.buildDeterministicPlan(summary, {
+    latestUserMessage: "iPhone 13 Pro Max",
+    recentCategoryResult: {
+      bestSuggestion: {
+        categoryId: "9355",
+      },
+    },
+    recentPricingResult: {
+      suggestedPrice: 552,
+    },
+  });
+
+  assert.equal(plan.toolIntent.toolName, "create_listing_draft");
+  assert.equal(plan.draftPatch.title, "iPhone 13 Pro Max");
+  assert.equal(plan.draftPatch.categoryId, "9355");
+  assert.equal(plan.draftPatch.price, 552);
+});
+
 test("agent state machine rejects unsupported condition values", () => {
   const stateMachine = createAgentStateMachine();
 

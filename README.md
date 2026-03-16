@@ -63,3 +63,48 @@ CI=true npm test -- --runInBand
 - do not deploy a separate frontend service
 - do not point `REACT_APP_BACKEND_URL` at a different origin in production
 - known future work: investigate account-specific onboarding failures that happen after successful OAuth on some seller accounts
+
+## Logging And Debugging
+
+Production logging now lives on the unified backend service:
+
+- service: `live-agent-backend`
+- primary URL: `https://live-agent-backend-44dyqtldla-ew.a.run.app`
+- Cloud Run revision logs include both:
+  - request/access logs for `/`, `/static/*`, `/api/*`, `/auth/*`, `/media/*`
+  - structured JSON audit logs emitted by the backend
+
+Important logging rule:
+
+- `auth_audit_event` and `agent_audit_event` are emitted as structured JSON
+- in Cloud Logging, search them via `jsonPayload.kind`, not `textPayload`
+
+What to look at:
+
+- request logs:
+  - `resource.type="cloud_run_revision"`
+  - `resource.labels.service_name="live-agent-backend"`
+  - `logName="projects/<project>/logs/run.googleapis.com%2Frequests"`
+- auth audit logs:
+  - `jsonPayload.kind="auth_audit_event"`
+- agent/tool audit logs:
+  - `jsonPayload.kind="agent_audit_event"`
+
+Current backend logging ownership:
+
+- auth flow trace:
+  - `/Users/yurygagarin/code/EbayGemini/server/lib/auth-audit-log.js`
+  - `/Users/yurygagarin/code/EbayGemini/server/auth-flow.js`
+- tool and planner trace:
+  - `/Users/yurygagarin/code/EbayGemini/server/lib/tool-audit-log.js`
+  - `/Users/yurygagarin/code/EbayGemini/server/gemini-tools/runtime.js`
+  - `/Users/yurygagarin/code/EbayGemini/server/routes/agent.js`
+- client-side transient logs:
+  - `/Users/yurygagarin/code/EbayGemini/src/lib/store-logger.ts`
+
+Operational interpretation:
+
+- if OAuth looks broken, inspect `auth_audit_event` first
+- if the assistant claims a tool ran, verify it in `agent_audit_event`
+- if login succeeded but the app still fails to load, inspect request logs for `/api/onboarding/status`
+- the current known post-OAuth failure point is account-specific onboarding/bootstrap, not the old split-origin cookie loss

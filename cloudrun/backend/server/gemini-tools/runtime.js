@@ -52,6 +52,32 @@ function createNoopAuditLogger() {
 function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
   const auditLogger = toolAuditLogger || createNoopAuditLogger();
 
+  async function findDuplicateToolSuccess({
+    sellerKey,
+    functionCallId,
+    toolName,
+  }) {
+    if (!sellerKey || !functionCallId || !toolName) {
+      return null;
+    }
+    const events = await auditLogger.listBySeller(sellerKey, {
+      functionCallId,
+      toolName,
+      limit: 50,
+    });
+    return (
+      events.find(
+        (event) =>
+          event.eventType === "tool_succeeded" &&
+          event.functionCallId === functionCallId &&
+          event.toolName === toolName &&
+          event.payload &&
+          typeof event.payload === "object" &&
+          "result" in event.payload
+      ) || null
+    );
+  }
+
   function getToolsPayload() {
     return {
       tools: [
@@ -143,6 +169,36 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
     let confirmedTraceId = traceId;
     let confirmationPayload = null;
 
+    const duplicateSuccessEvent = await findDuplicateToolSuccess({
+      sellerKey: context.sellerKey,
+      functionCallId: functionCallId || null,
+      toolName,
+    });
+    if (duplicateSuccessEvent) {
+      const result = adapter.validateOutput(
+        duplicateSuccessEvent.payload?.result || {}
+      );
+      await auditLogger.record({
+        traceId,
+        sessionId: context.sessionId,
+        sellerKey: context.sellerKey,
+        draftId: duplicateSuccessEvent.draftId || null,
+        functionCallId: functionCallId || null,
+        toolName,
+        eventType: "tool_duplicate_ignored",
+        status: "info",
+        source: "backend_runtime",
+        payload: {
+          originalEventId: duplicateSuccessEvent.eventId,
+          originalTraceId: duplicateSuccessEvent.traceId,
+        },
+      });
+      return {
+        result,
+        traceId: duplicateSuccessEvent.traceId || traceId,
+      };
+    }
+
     await auditLogger.record({
       traceId,
       sessionId: context.sessionId,
@@ -223,16 +279,16 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
             },
           });
           throw new AppError({
-          status: 409,
-          code: "CONFIRMATION_REQUIRED",
-          message: `Tool '${toolName}' requires explicit UI confirmation.`,
-          details: {
-            toolName,
-            traceId,
-            confirmationToken: issuedToken,
-            confirmationSummary: adapter.summarizeConfirmation(args || {}),
-          },
-        });
+            status: 409,
+            code: "CONFIRMATION_REQUIRED",
+            message: `Tool '${toolName}' requires explicit UI confirmation.`,
+            details: {
+              toolName,
+              traceId,
+              confirmationToken: issuedToken,
+              confirmationSummary: adapter.summarizeConfirmation(args || {}),
+            },
+          });
         }
 
         try {

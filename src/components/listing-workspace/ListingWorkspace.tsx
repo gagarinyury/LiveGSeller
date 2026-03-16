@@ -11,7 +11,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { BACKEND_URL } from "../../lib/app-config";
 import ToolTrace from "../tool-trace/ToolTrace";
-import { useAgentOrchestrator } from "../../hooks/use-agent-orchestrator";
+import {
+  BACKEND_PLANNER_PREFIX,
+  useAgentOrchestrator,
+} from "../../hooks/use-agent-orchestrator";
 import "./listing-workspace.scss";
 import { UploadedMediaAsset } from "../../App";
 
@@ -38,7 +41,8 @@ type GeminiToolExecutionError = {
 };
 
 type PendingConfirmation = {
-  functionCallId: string;
+  origin: "toolcall" | "manual";
+  functionCallId?: string | null;
   toolName: string;
   args: Record<string, unknown>;
   confirmationToken: string;
@@ -56,6 +60,9 @@ type WorkspaceDraft = {
   price?: number | null;
   photos?: string[];
   itemSpecifics?: Record<string, unknown>;
+  description?: string;
+  categoryId?: string | null;
+  condition?: string | null;
 };
 
 type WorkspaceValidation = {
@@ -85,7 +92,14 @@ type ToolResponseOutcome =
     }
   | { kind: "error"; traceId?: string | null; error: GeminiToolExecutionError };
 
-const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools are connected. Use them to create and manage drafts, media, validation, pricing, and listings. Backend validation is authoritative. For publish_listing, revise_listing, end_listing, and delete_unpublished_offer, explain the action and wait for explicit on-screen confirmation before assuming the action completed. Ask concise follow-up questions one at a time.`;
+const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools are connected. Backend validation and backend planning are authoritative. create_listing_draft is creation-only: do not put listing fields in its args. Put listing content changes into update_listing_draft patches. Act aggressively by using safe backend tools before asking questions. Ask only for fields that are still genuinely missing. When the UI says the draft is ready, tell the user they can publish or edit it. For publish_listing, revise_listing, end_listing, and delete_unpublished_offer, explain the action and wait for explicit on-screen confirmation before assuming the action completed.`;
+
+const DESTRUCTIVE_TOOL_NAMES = new Set([
+  "publish_listing",
+  "revise_listing",
+  "end_listing",
+  "delete_unpublished_offer",
+]);
 
 function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
   if (!result || typeof result !== "object") {
@@ -99,6 +113,9 @@ function pickSummaryFromDraft(result: any): WorkspaceDraft | null {
       status: result.status || result.draft.status,
       price: result.draft.price,
       photos: Array.isArray(result.draft.photos) ? result.draft.photos : [],
+      description: result.draft.description,
+      categoryId: result.draft.categoryId,
+      condition: result.draft.condition,
       itemSpecifics:
         result.draft.itemSpecifics && typeof result.draft.itemSpecifics === "object"
           ? result.draft.itemSpecifics
@@ -148,6 +165,21 @@ function createCacheBust() {
   return `${Date.now()}`;
 }
 
+function isNonEmptyObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === "object" && Object.keys(value).length > 0);
+}
+
+function isReviewReady(
+  draft: WorkspaceDraft | null,
+  validation: WorkspaceValidation | null
+) {
+  return Boolean(
+    draft?.draftId &&
+      validation?.valid &&
+      validation?.recommendedStatus === "ready"
+  );
+}
+
 type ListingWorkspaceProps = {
   capturedAssets?: UploadedMediaAsset[];
 };
@@ -170,10 +202,16 @@ function ListingWorkspaceComponent({
   const [lastToolResult, setLastToolResult] = useState<any | null>(null);
   const [mediaActionError, setMediaActionError] = useState<string | null>(null);
   const [mediaActionBusyIds, setMediaActionBusyIds] = useState<string[]>([]);
+  const [dismissedReviewDraftId, setDismissedReviewDraftId] = useState<
+    string | null
+  >(null);
   const [pendingConfirmations, setPendingConfirmations] = useState<
     PendingConfirmation[]
   >([]);
   const handledCapturedAssetIdsRef = useRef<Set<string>>(new Set());
+  const plannerToolFingerprintRef = useRef<string | null>(null);
+  const plannerPatchFingerprintRef = useRef<string | null>(null);
+  const plannerGuidanceFingerprintRef = useRef<string | null>(null);
 
   const activePendingConfirmation = pendingConfirmations[0] || null;
   const agent = useAgentOrchestrator({
@@ -198,6 +236,12 @@ function ListingWorkspaceComponent({
       ),
     [currentDraft?.draftId, mediaAssets]
   );
+  const reviewReady = useMemo(
+    () => isReviewReady(currentDraft, validationState),
+    [currentDraft, validationState]
+  );
+  const reviewVisible =
+    reviewReady && currentDraft?.draftId !== dismissedReviewDraftId;
 
   const applyToolResult = useCallback((toolName: string, result: any) => {
     setLastToolName(toolName);
@@ -269,6 +313,12 @@ function ListingWorkspaceComponent({
       setListingDetails(result);
     }
   }, []);
+
+  useEffect(() => {
+    if (!reviewReady && currentDraft?.draftId && dismissedReviewDraftId === currentDraft.draftId) {
+      setDismissedReviewDraftId(null);
+    }
+  }, [currentDraft?.draftId, dismissedReviewDraftId, reviewReady]);
 
   const executeToolViaBackend = useCallback(
     async (
@@ -364,6 +414,55 @@ function ListingWorkspaceComponent({
     [agent, applyToolResult, executeToolViaBackend]
   );
 
+  const queuePendingConfirmation = useCallback(
+    ({
+      origin,
+      functionCallId,
+      toolName,
+      args,
+      outcome,
+    }: {
+      origin: "toolcall" | "manual";
+      functionCallId?: string | null;
+      toolName: string;
+      args: Record<string, unknown>;
+      outcome: Extract<ToolResponseOutcome, { kind: "confirmation_required" }>;
+    }) => {
+      setPendingConfirmations((previous) => [
+        ...previous,
+        {
+          origin,
+          functionCallId: functionCallId || null,
+          toolName,
+          args,
+          confirmationToken: outcome.confirmationToken,
+          summary: outcome.summary,
+        },
+      ]);
+    },
+    []
+  );
+
+  const runManualToolAction = useCallback(
+    async (
+      toolName: string,
+      args: Record<string, unknown>,
+      confirmationToken?: string
+    ) => {
+      const outcome = await runBackendTool(toolName, args, confirmationToken);
+      if (outcome.kind === "confirmation_required") {
+        queuePendingConfirmation({
+          origin: "manual",
+          toolName,
+          args,
+          outcome,
+        });
+      }
+      return outcome;
+    },
+    [queuePendingConfirmation, runBackendTool]
+  );
+
   const resolveFunctionCall = useCallback(
     async (functionCall: FunctionCall, confirmationToken?: string) => {
       const toolName = typeof functionCall.name === "string" ? functionCall.name : "";
@@ -391,16 +490,13 @@ function ListingWorkspaceComponent({
 
       if (outcome.kind === "confirmation_required") {
         void agent.observeTrace(outcome.traceId);
-        setPendingConfirmations((previous) => [
-          ...previous,
-          {
-            functionCallId: functionCall.id || `${toolName}-${Date.now()}`,
-            toolName,
-            args: args as Record<string, unknown>,
-            confirmationToken: outcome.confirmationToken,
-            summary: outcome.summary,
-          },
-        ]);
+        queuePendingConfirmation({
+          origin: "toolcall",
+          functionCallId: functionCall.id || `${toolName}-${Date.now()}`,
+          toolName,
+          args: args as Record<string, unknown>,
+          outcome,
+        });
         return;
       }
 
@@ -411,7 +507,7 @@ function ListingWorkspaceComponent({
       );
       void agent.observeTrace(outcome.traceId);
     },
-    [agent, applyToolResult, client, executeToolViaBackend]
+    [agent, applyToolResult, client, executeToolViaBackend, queuePendingConfirmation]
   );
 
   useEffect(() => {
@@ -482,6 +578,92 @@ function ListingWorkspaceComponent({
       cancelled = true;
     };
   }, [attachedAssetIds, capturedAssets, currentDraft?.draftId, runBackendTool]);
+
+  useEffect(() => {
+    const plannerPatch = agent.plannerOutput?.draftPatch;
+    if (!currentDraft?.draftId || !isNonEmptyObject(plannerPatch)) {
+      return;
+    }
+
+    const fingerprint = JSON.stringify({
+      draftId: currentDraft.draftId,
+      patch: plannerPatch,
+    });
+    if (fingerprint === plannerPatchFingerprintRef.current) {
+      return;
+    }
+    plannerPatchFingerprintRef.current = fingerprint;
+
+    void runBackendTool("update_listing_draft", {
+      draftId: currentDraft.draftId,
+      patch: plannerPatch,
+    });
+  }, [agent.plannerOutput?.draftPatch, currentDraft?.draftId, runBackendTool]);
+
+  useEffect(() => {
+    const toolIntent = agent.plannerOutput?.toolIntent;
+    if (!toolIntent || DESTRUCTIVE_TOOL_NAMES.has(toolIntent.toolName)) {
+      return;
+    }
+    if (
+      toolIntent.toolName === "create_listing_draft" &&
+      currentDraft?.draftId
+    ) {
+      return;
+    }
+
+    const fingerprint = JSON.stringify(toolIntent);
+    if (fingerprint === plannerToolFingerprintRef.current) {
+      return;
+    }
+    plannerToolFingerprintRef.current = fingerprint;
+
+    void runBackendTool(toolIntent.toolName, toolIntent.args || {});
+  }, [agent.plannerOutput?.toolIntent, currentDraft?.draftId, runBackendTool]);
+
+  useEffect(() => {
+    if (activePendingConfirmation) {
+      return;
+    }
+
+    let guidance = "";
+    if (reviewVisible) {
+      guidance =
+        'Tell the user: "Your draft is ready. You can publish it or edit it."';
+    } else if (
+      agent.plannerOutput?.nextQuestion &&
+      !agent.plannerOutput?.toolIntent
+    ) {
+      guidance = `Ask the user exactly this next question and wait for the answer: ${agent.plannerOutput.nextQuestion}`;
+    }
+
+    if (!guidance) {
+      return;
+    }
+
+    const fingerprint = JSON.stringify({
+      draftId: currentDraft?.draftId || null,
+      reviewVisible,
+      guidance,
+    });
+    if (fingerprint === plannerGuidanceFingerprintRef.current) {
+      return;
+    }
+    plannerGuidanceFingerprintRef.current = fingerprint;
+
+    client.send([
+      {
+        text: `${BACKEND_PLANNER_PREFIX} ${guidance}`,
+      },
+    ]);
+  }, [
+    activePendingConfirmation,
+    agent.plannerOutput?.nextQuestion,
+    agent.plannerOutput?.toolIntent,
+    client,
+    currentDraft?.draftId,
+    reviewVisible,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -555,7 +737,7 @@ function ListingWorkspaceComponent({
         return;
       }
       setPendingConfirmations((previous) =>
-        previous.filter((item) => !ids.has(item.functionCallId))
+        previous.filter((item) => !ids.has(item.functionCallId || ""))
       );
     };
 
@@ -572,15 +754,29 @@ function ListingWorkspaceComponent({
     if (!activePendingConfirmation) {
       return;
     }
-
-    const functionCall: FunctionCall = {
-      id: activePendingConfirmation.functionCallId,
-      name: activePendingConfirmation.toolName,
-      args: activePendingConfirmation.args,
-    };
     setPendingConfirmations((previous) => previous.slice(1));
-    await resolveFunctionCall(functionCall, activePendingConfirmation.confirmationToken);
-  }, [activePendingConfirmation, resolveFunctionCall]);
+    if (
+      activePendingConfirmation.origin === "toolcall" &&
+      activePendingConfirmation.functionCallId
+    ) {
+      const functionCall: FunctionCall = {
+        id: activePendingConfirmation.functionCallId,
+        name: activePendingConfirmation.toolName,
+        args: activePendingConfirmation.args,
+      };
+      await resolveFunctionCall(
+        functionCall,
+        activePendingConfirmation.confirmationToken
+      );
+      return;
+    }
+
+    await runManualToolAction(
+      activePendingConfirmation.toolName,
+      activePendingConfirmation.args,
+      activePendingConfirmation.confirmationToken
+    );
+  }, [activePendingConfirmation, resolveFunctionCall, runManualToolAction]);
 
   const handleRejectAction = useCallback(() => {
     if (!activePendingConfirmation) {
@@ -607,24 +803,51 @@ function ListingWorkspaceComponent({
         args: activePendingConfirmation.args,
       },
     });
-    client.sendToolResponse(
-      buildFunctionResponse(
-        {
-          id: activePendingConfirmation.functionCallId,
-          name: activePendingConfirmation.toolName,
-        },
-        {
-          output: {
-            ok: false,
-            cancelled: true,
-            code: "USER_CANCELLED",
-            message: "The user declined this destructive action.",
+    if (
+      activePendingConfirmation.origin === "toolcall" &&
+      activePendingConfirmation.functionCallId
+    ) {
+      client.sendToolResponse(
+        buildFunctionResponse(
+          {
+            id: activePendingConfirmation.functionCallId,
+            name: activePendingConfirmation.toolName,
           },
-        }
-      )
-    );
+          {
+            output: {
+              ok: false,
+              cancelled: true,
+              code: "USER_CANCELLED",
+              message: "The user declined this destructive action.",
+            },
+          }
+        )
+      );
+    }
     setPendingConfirmations((previous) => previous.slice(1));
   }, [activePendingConfirmation, agent, client, currentDraft?.draftId]);
+
+  const handlePublishDraft = useCallback(() => {
+    if (!currentDraft?.draftId) {
+      return;
+    }
+    void runManualToolAction("publish_listing", {
+      draftId: currentDraft.draftId,
+      confirmed: true,
+    });
+  }, [currentDraft?.draftId, runManualToolAction]);
+
+  const handleEditDraft = useCallback(() => {
+    if (!currentDraft?.draftId) {
+      return;
+    }
+    setDismissedReviewDraftId(currentDraft.draftId);
+    client.send([
+      {
+        text: `${BACKEND_PLANNER_PREFIX} The user chose Edit for draft ${currentDraft.draftId}. Continue editing this same draft and ask only one concise follow-up question about the requested changes.`,
+      },
+    ]);
+  }, [client, currentDraft?.draftId]);
 
   const handleDetachAsset = useCallback(
     async (assetId: string) => {
@@ -656,11 +879,10 @@ function ListingWorkspaceComponent({
     <section className="listing-workspace">
       <div className="listing-workspace__hero">
         <p className="listing-workspace__eyebrow">eBay Live Flow</p>
-        <h1>Gemini is now wired to real backend tools.</h1>
+        <h1>Gemini is now wired to real backend tools and review-first publishing.</h1>
         <p className="listing-workspace__body">
-          Draft creation, validation, pricing, media, listings, publish, revise,
-          and ending listings all route through the backend. Destructive actions
-          pause here until you confirm them on screen.
+          Safe backend tools can run automatically, validation decides when a
+          draft is ready, and publish still pauses for explicit confirmation.
         </p>
       </div>
 
@@ -699,6 +921,71 @@ function ListingWorkspaceComponent({
       ) : null}
 
       <div className="listing-workspace__grid">
+        {reviewVisible && currentDraft ? (
+          <article className="listing-card listing-card--wide">
+            <h2>Your draft is ready</h2>
+            <p className="listing-workspace__body">
+              You can publish this draft now or return to the live agent to edit it.
+            </p>
+            {Array.isArray(currentDraft.photos) && currentDraft.photos.length > 0 ? (
+              <div className="listing-workspace__media-grid">
+                {currentDraft.photos.map((photoUrl) => (
+                  <article
+                    key={photoUrl}
+                    className="listing-workspace__media-item"
+                  >
+                    <img src={photoUrl} alt={currentDraft.title || "Draft photo"} />
+                  </article>
+                ))}
+              </div>
+            ) : null}
+            <ul>
+              <li>{currentDraft.title || "Untitled draft"}</li>
+              <li>Status: {currentDraft.status || "draft"}</li>
+              <li>
+                Price:{" "}
+                {currentDraft.price === null || currentDraft.price === undefined
+                  ? "unset"
+                  : currentDraft.price}
+              </li>
+              <li>Condition: {currentDraft.condition || "unset"}</li>
+              <li>Category: {currentDraft.categoryId || "unset"}</li>
+              <li>
+                Photos: {Array.isArray(currentDraft.photos) ? currentDraft.photos.length : 0}
+              </li>
+            </ul>
+            {currentDraft.itemSpecifics &&
+            Object.keys(currentDraft.itemSpecifics).length > 0 ? (
+              <>
+                <h3>Key specifics</h3>
+                <ul>
+                  {Object.entries(currentDraft.itemSpecifics)
+                    .slice(0, 8)
+                    .map(([key, value]) => (
+                      <li key={key}>
+                        {key}: {String(value)}
+                      </li>
+                    ))}
+                </ul>
+              </>
+            ) : null}
+            {currentDraft.description ? (
+              <>
+                <h3>Description</h3>
+                <p>{currentDraft.description}</p>
+              </>
+            ) : null}
+            <div className="listing-workspace__confirmation-actions">
+              <button type="button" onClick={handleEditDraft}>
+                Edit
+              </button>
+              <button type="button" onClick={handlePublishDraft}>
+                Publish
+              </button>
+            </div>
+          </article>
+        ) : null}
+
         <article className="listing-card">
           <h2>Tool Runtime</h2>
           <ul>

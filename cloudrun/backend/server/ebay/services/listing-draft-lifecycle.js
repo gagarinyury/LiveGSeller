@@ -2,9 +2,11 @@ const { z } = require("zod");
 const { AppError } = require("../../lib/app-error");
 const { emptyListingDraft, listingDraftSchema } = require("../../lib/listing-draft-schema");
 
-const createListingDraftInputSchema = z.object({
-  draft: listingDraftSchema.optional(),
-});
+const createListingDraftInputSchema = z
+  .object({
+    draft: listingDraftSchema.optional(),
+  })
+  .strict();
 
 const draftIdentifierSchema = z.object({
   draftId: z.string().trim().min(1),

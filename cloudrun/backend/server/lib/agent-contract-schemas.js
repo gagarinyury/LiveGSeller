@@ -15,6 +15,7 @@ const auditEventTypeSchema = z.enum([
   "tool_confirmation_required",
   "tool_confirmation_used",
   "tool_confirmation_rejected",
+  "tool_duplicate_ignored",
   "tool_succeeded",
   "tool_failed",
   "tool_cancelled",
@@ -65,6 +66,7 @@ const traceQuerySchema = z.object({
   traceId: z.string().trim().min(1).optional(),
   draftId: z.string().trim().min(1).optional(),
   toolName: z.string().trim().min(1).optional(),
+  functionCallId: z.string().trim().min(1).optional(),
   limit: z
     .union([z.number().int().positive(), z.string().trim().min(1)])
     .optional()

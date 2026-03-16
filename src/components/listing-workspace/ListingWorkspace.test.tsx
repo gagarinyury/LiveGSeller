@@ -23,6 +23,7 @@ type MockClient = {
   handlers: HandlerMap;
   on: jest.Mock;
   off: jest.Mock;
+  send: jest.Mock;
   sendToolResponse: jest.Mock;
 };
 
@@ -38,6 +39,7 @@ function createMockClient(): MockClient {
       delete handlers[event];
       return mockClient;
     }),
+    send: jest.fn(),
     sendToolResponse: jest.fn(),
   };
 }
@@ -59,6 +61,7 @@ beforeEach(() => {
     plannerOutput: null,
     traceError: null,
     plannerError: null,
+    latestUserMessage: null,
     observeTrace: jest.fn(),
     recordLiveEvent: jest.fn().mockResolvedValue(undefined),
     requestPlanNextStep: jest.fn().mockResolvedValue(null),
@@ -358,4 +361,116 @@ test("surfaces captured assets immediately in the workspace", async () => {
   );
 
   expect(await screen.findByText(/listing-photo-1\.jpg/i)).toBeInTheDocument();
+});
+
+test("shows a publish-ready review card with photos and supports manual publish/edit actions", async () => {
+  mockUseAgentOrchestrator.mockReturnValue({
+    traceId: "trace-1",
+    traceEvents: [],
+    plannerSummary: null,
+    plannerOutput: null,
+    traceError: null,
+    plannerError: null,
+    latestUserMessage: "iPhone 13 Pro Max",
+    observeTrace: jest.fn(),
+    recordLiveEvent: jest.fn().mockResolvedValue(undefined),
+    requestPlanNextStep: jest.fn().mockResolvedValue(null),
+    refreshTrace: jest.fn().mockResolvedValue([]),
+  });
+
+  (global.fetch as jest.Mock)
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        tools: [
+          {
+            functionDeclarations: [],
+          },
+        ],
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        toolName: "validate_listing_draft",
+        result: {
+          draftId: "draft-1",
+          valid: true,
+          recommendedStatus: "ready",
+          missingFields: [],
+          missingAspectNames: [],
+          warnings: [],
+          draft: {
+            itemType: "phone",
+            title: "iPhone 13 Pro Max",
+            condition: "used_excellent",
+            price: 552,
+            quantity: 1,
+            categoryId: "9355",
+            itemSpecifics: {
+              Brand: "Apple",
+              Model: "iPhone 13 Pro Max",
+            },
+            photos: ["https://cdn.example.com/media/listing-photos/photo-1.jpg"],
+            description: "Auto-generated description.",
+            shipping: {},
+            status: "ready",
+          },
+        },
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        ok: false,
+        code: "CONFIRMATION_REQUIRED",
+        message: "Confirmation required.",
+        details: {
+          confirmationToken: "confirm-review",
+          confirmationSummary: {
+            title: "Publish listing",
+            summary: "Publish draft draft-1 to eBay",
+            args: { draftId: "draft-1", confirmed: true },
+          },
+        },
+      }),
+    });
+
+  render(<ListingWorkspace />);
+
+  await waitFor(() => {
+    expect(mockClient.handlers.toolcall).toBeDefined();
+  });
+
+  mockClient.handlers.toolcall({
+    functionCalls: [
+      {
+        id: "fc-ready",
+        name: "validate_listing_draft",
+        args: { draftId: "draft-1" },
+      },
+    ],
+  });
+
+  expect(await screen.findByText(/Your draft is ready/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/iPhone 13 Pro Max/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Auto-generated description/i).length).toBeGreaterThan(
+    0
+  );
+
+  fireEvent.click(screen.getByText("Publish"));
+  expect(await screen.findByText(/Publish listing/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByText("Edit"));
+
+  await waitFor(() => {
+    expect(mockClient.send).toHaveBeenCalledWith([
+      expect.objectContaining({
+        text: expect.stringMatching(/The user chose Edit for draft draft-1/i),
+      }),
+    ]);
+  });
 });

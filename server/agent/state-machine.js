@@ -45,6 +45,9 @@ function buildAllowedNextTools(summary, latestUserMessage = "") {
   const allowed = ["list_listing_drafts", "get_user_listings"];
   const message = String(latestUserMessage || "").trim();
 
+  if (!summary.draftId && message) {
+    allowed.push("create_listing_draft");
+  }
   if (!summary.knownFacts.categoryId && (message || summary.knownFacts.title)) {
     allowed.push("suggest_ebay_category");
   }
@@ -142,12 +145,41 @@ function createAgentStateMachine() {
     const latestUserMessage = String(input.latestUserMessage || "").trim();
     const draftPatch = {};
 
-    if (!summary.knownFacts.title && latestUserMessage) {
+    if (
+      !summary.knownFacts.title &&
+      latestUserMessage &&
+      (!summary.draftId || summary.validation.missingFields.includes("title"))
+    ) {
       draftPatch.title = latestUserMessage;
+    }
+
+    const recentCategoryResult = input.recentCategoryResult || null;
+    if (
+      !summary.knownFacts.categoryId &&
+      recentCategoryResult?.bestSuggestion?.categoryId
+    ) {
+      draftPatch.categoryId = recentCategoryResult.bestSuggestion.categoryId;
+    }
+
+    const recentPricingResult = input.recentPricingResult || null;
+    if (
+      summary.knownFacts.price == null &&
+      typeof recentPricingResult?.suggestedPrice === "number"
+    ) {
+      draftPatch.price = recentPricingResult.suggestedPrice;
     }
 
     let toolIntent = null;
     if (
+      !summary.draftId &&
+      summary.allowedNextTools.includes("create_listing_draft") &&
+      latestUserMessage
+    ) {
+      toolIntent = {
+        toolName: "create_listing_draft",
+        args: {},
+      };
+    } else if (
       !summary.knownFacts.categoryId &&
       summary.allowedNextTools.includes("suggest_ebay_category") &&
       (latestUserMessage || summary.knownFacts.title)
