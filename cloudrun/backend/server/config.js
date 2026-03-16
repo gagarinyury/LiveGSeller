@@ -44,6 +44,7 @@ const envSchema = z.object({
     .default("listingDrafts"),
   FIRESTORE_MEDIA_ASSET_COLLECTION: z.string().default("mediaAssets"),
   FIRESTORE_TOOL_AUDIT_COLLECTION: z.string().default("toolAuditEvents"),
+  FIRESTORE_AUTH_AUDIT_COLLECTION: z.string().default("authAuditEvents"),
   MEDIA_STORAGE_DRIVER: z
     .enum(["local", "gcs"])
     .default(DEFAULT_MEDIA_STORAGE_DRIVER),
@@ -62,6 +63,10 @@ const envSchema = z.object({
     .max(60 * 20)
     .default(30),
   AGENT_PLANNER_MODEL: z.string().min(1).optional(),
+  AUTH_DEBUG_LOGGING: z
+    .string()
+    .default("false")
+    .transform((value) => value === "true"),
 });
 
 function getConfig(env = process.env) {
@@ -117,6 +122,7 @@ function getConfig(env = process.env) {
       listingDraftCollection: parsed.FIRESTORE_LISTING_DRAFT_COLLECTION,
       mediaAssetCollection: parsed.FIRESTORE_MEDIA_ASSET_COLLECTION,
       toolAuditCollection: parsed.FIRESTORE_TOOL_AUDIT_COLLECTION,
+      authAuditCollection: parsed.FIRESTORE_AUTH_AUDIT_COLLECTION,
     },
     media: {
       driver: parsed.MEDIA_STORAGE_DRIVER,
@@ -134,6 +140,9 @@ function getConfig(env = process.env) {
       ephemeralUses: parsed.GEMINI_EPHEMERAL_USES,
       ephemeralTtlMinutes: parsed.GEMINI_EPHEMERAL_TTL_MINUTES,
       plannerModel: parsed.AGENT_PLANNER_MODEL || null,
+    },
+    auth: {
+      debugLogging: parsed.AUTH_DEBUG_LOGGING,
     },
   };
 }

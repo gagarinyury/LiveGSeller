@@ -26,7 +26,11 @@ import OnboardingScreen, {
 } from "./components/onboarding-screen/OnboardingScreen";
 import cn from "classnames";
 import { LiveClientOptions } from "./types";
-import { BACKEND_URL, GEMINI_API_VERSION } from "./lib/app-config";
+import {
+  AUTH_DEBUG_ENABLED,
+  BACKEND_URL,
+  GEMINI_API_VERSION,
+} from "./lib/app-config";
 
 type GeminiSessionResponse = {
   token: string;
@@ -38,9 +42,17 @@ type AuthStatusResponse = {
   code?: string;
   tokenStatus?: {
     connected?: boolean;
+    hasSession?: boolean;
   };
   session?: {
     hasCookie?: boolean;
+  };
+  authDebug?: {
+    authTraceId?: string | null;
+    hasIncomingCookie?: boolean;
+    hasSessionRecord?: boolean;
+    sessionIdPrefix?: string | null;
+    storageDriver?: string;
   };
   message?: string;
 };
@@ -78,6 +90,64 @@ export type UploadedMediaAsset = {
   updatedAt: string;
   createdAt: string;
 };
+
+const AUTH_TRACE_QUERY_PARAM = "auth_trace";
+const AUTH_CALLBACK_QUERY_PARAM = "auth_callback";
+
+function getAuthCallbackContext() {
+  if (typeof window === "undefined") {
+    return {
+      authTraceId: null,
+      cameFromOauthCallback: false,
+      returnToUrl: BACKEND_URL,
+    };
+  }
+
+  const url = new URL(window.location.href);
+  const authTraceId = url.searchParams.get(AUTH_TRACE_QUERY_PARAM);
+  const cameFromOauthCallback =
+    url.searchParams.get(AUTH_CALLBACK_QUERY_PARAM) === "1";
+
+  url.searchParams.delete(AUTH_TRACE_QUERY_PARAM);
+  url.searchParams.delete(AUTH_CALLBACK_QUERY_PARAM);
+
+  return {
+    authTraceId,
+    cameFromOauthCallback,
+    returnToUrl: url.toString(),
+  };
+}
+
+function clearAuthCallbackContext() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const url = new URL(window.location.href);
+  if (
+    !url.searchParams.has(AUTH_TRACE_QUERY_PARAM) &&
+    !url.searchParams.has(AUTH_CALLBACK_QUERY_PARAM)
+  ) {
+    return;
+  }
+
+  url.searchParams.delete(AUTH_TRACE_QUERY_PARAM);
+  url.searchParams.delete(AUTH_CALLBACK_QUERY_PARAM);
+  window.history.replaceState({}, "", url.toString());
+}
+
+function logAuthBootstrapDebugEvent(event: Record<string, unknown>) {
+  if (!AUTH_DEBUG_ENABLED) {
+    return;
+  }
+
+  console.info(
+    JSON.stringify({
+      kind: "auth_bootstrap_debug",
+      ...event,
+    })
+  );
+}
 
 function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -132,15 +202,31 @@ function App() {
       try {
         setAuthError(null);
         const bootstrapNonce = bootstrapNonceRef.current;
+        const authContext = getAuthCallbackContext();
+        const statusUrl = new URL(`${BACKEND_URL}/api/oauth/ebay/status`);
+        statusUrl.searchParams.set("bootstrap", bootstrapNonce);
+        if (authContext.authTraceId) {
+          statusUrl.searchParams.set(AUTH_TRACE_QUERY_PARAM, authContext.authTraceId);
+        }
 
-        const statusResponse = await fetch(
-          `${BACKEND_URL}/api/oauth/ebay/status?bootstrap=${bootstrapNonce}`,
-          {
-            credentials: "include",
-            cache: "no-store",
-          }
-        );
+        const statusResponse = await fetch(statusUrl.toString(), {
+          credentials: "include",
+          cache: "no-store",
+        });
         const statusPayload = (await statusResponse.json()) as AuthStatusResponse;
+        const hasCookie = Boolean(statusPayload.session?.hasCookie);
+
+        logAuthBootstrapDebugEvent({
+          authTraceId: authContext.authTraceId,
+          backendUrl: BACKEND_URL,
+          frontendOrigin:
+            typeof window === "undefined" ? null : window.location.origin,
+          cameFromOauthCallback: authContext.cameFromOauthCallback,
+          httpStatus: statusResponse.status,
+          statusHasCookie: hasCookie,
+          tokenConnected: Boolean(statusPayload.tokenStatus?.connected),
+          backendDebug: statusPayload.authDebug || null,
+        });
 
         if (!statusResponse.ok) {
           throw new Error(
@@ -158,8 +244,14 @@ function App() {
             setOnboardingComplete(false);
             setOnboardingDefaults(null);
             setOnboardingReadiness(null);
+            setAuthError(
+              authContext.cameFromOauthCallback && !hasCookie
+                ? "Session cookie not restored on this browser."
+                : null
+            );
             setAuthChecked(true);
           }
+          clearAuthCallbackContext();
           return;
         }
 
@@ -190,6 +282,7 @@ function App() {
               );
               setAuthChecked(true);
             }
+            clearAuthCallbackContext();
             return;
           }
 
@@ -227,6 +320,7 @@ function App() {
             setOnboardingReadiness(onboardingStatusPayload.ebayReadiness || null);
             setAuthChecked(true);
           }
+          clearAuthCallbackContext();
           return;
         }
 
@@ -241,6 +335,7 @@ function App() {
             setOnboardingReadiness(null);
             setAuthChecked(true);
           }
+          clearAuthCallbackContext();
           return;
         }
 
@@ -252,6 +347,7 @@ function App() {
           setOnboardingReadiness(onboardingStatusPayload.ebayReadiness || null);
           setAuthChecked(true);
         }
+        clearAuthCallbackContext();
       } catch (error) {
         if (!cancelled) {
           setAuthError(error instanceof Error ? error.message : String(error));
@@ -262,6 +358,7 @@ function App() {
           setOnboardingReadiness(null);
           setAuthChecked(true);
         }
+        clearAuthCallbackContext();
       }
     }
 
@@ -306,7 +403,7 @@ function App() {
     typeof window === "undefined"
       ? `${BACKEND_URL}/auth/ebay/start?returnTo=${encodeURIComponent(BACKEND_URL)}`
       : `${BACKEND_URL}/auth/ebay/start?returnTo=${encodeURIComponent(
-          window.location.href
+          getAuthCallbackContext().returnToUrl
         )}`;
 
   if (!authChecked) {

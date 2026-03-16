@@ -8,5 +8,6 @@ const DEFAULT_BACKEND_URL =
 export const GEMINI_MODEL =
   process.env.REACT_APP_GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
 export const GEMINI_API_VERSION = "v1alpha";
+export const AUTH_DEBUG_ENABLED = process.env.REACT_APP_AUTH_DEBUG === "true";
 export const BACKEND_URL =
   process.env.REACT_APP_BACKEND_URL || DEFAULT_BACKEND_URL;

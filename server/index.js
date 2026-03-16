@@ -3,7 +3,6 @@ require("dotenv-flow").config();
 const express = require("express");
 const EbayAuthToken = require("ebay-oauth-nodejs-client");
 const { GoogleGenAI } = require("@google/genai");
-const { z } = require("zod");
 const { getConfig } = require("./config");
 const { createEbayAuthGateway } = require("./ebay/auth");
 const { createEbayClient } = require("./ebay/client");
@@ -65,9 +64,9 @@ const {
 const {
   createGeminiToolRuntime,
 } = require("./gemini-tools/runtime");
+const { createAuthFlow } = require("./auth-flow");
+const { createAuthAuditLogger } = require("./lib/auth-audit-log");
 const { createToolAuditLogger } = require("./lib/tool-audit-log");
-const { createSignedState, verifySignedState } = require("./lib/crypto");
-const { AppError } = require("./lib/app-error");
 const { createAgentStateMachine } = require("./agent/state-machine");
 const { createAgentContextBuilder } = require("./agent/context-builder");
 const { createAgentPlanner } = require("./agent/planner");
@@ -88,8 +87,6 @@ const { createSessionManager } = require("./lib/session");
 const { createTokenVault } = require("./lib/token-vault");
 const { createOnboardingService } = require("./onboarding/service");
 const {
-  renderAuthResult,
-  renderAuthRedirect,
   renderHome,
   renderPrivacy,
   renderTerms,
@@ -110,6 +107,7 @@ const geminiServerClient = new GoogleGenAI({
 });
 const mediaStorage = createMediaStorage(config);
 const mediaAssetStore = createMediaAssetStore(config);
+const authAuditLogger = createAuthAuditLogger(config);
 const toolAuditLogger = createToolAuditLogger(config);
 const tokenVault = createTokenVault(config);
 const onboardingStore = createOnboardingStore(config);
@@ -255,6 +253,13 @@ const agentPlanner = createAgentPlanner({
   stateMachine: agentStateMachine,
   toolAuditLogger,
 });
+const authFlow = createAuthFlow({
+  config,
+  sessionManager,
+  tokenVault,
+  ebayAuthToken,
+  authAuditLogger,
+});
 
 app.use(express.json());
 
@@ -269,84 +274,6 @@ app.use((req, res, next) => {
   }
   return next();
 });
-
-function getSessionId(req) {
-  return sessionManager.readSessionId(req);
-}
-
-async function ensureSession(req, res, preferredSessionId = null) {
-  let sessionId = getSessionId(req);
-
-  if (!sessionId) {
-    sessionId = preferredSessionId || sessionManager.createSessionId();
-  }
-
-  const existingStatus = await tokenVault.getStatus(sessionId);
-  const isNewSession = !existingStatus.hasSession;
-
-  await tokenVault.initializeSession(
-    sessionId,
-    sessionManager.buildSessionTimestamps(isNewSession)
-  );
-  sessionManager.writeSessionCookie(res, sessionId);
-
-  return sessionId;
-}
-
-function buildDisconnectedStatus(hasSession = false) {
-  return {
-    connected: false,
-    hasSession,
-  };
-}
-
-function setNoStore(res) {
-  res.setHeader(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate, private"
-  );
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-}
-
-async function getSessionStatus(req, res, options = {}) {
-  const sessionId = getSessionId(req);
-  if (!sessionId) {
-    return {
-      sessionId: null,
-      status: buildDisconnectedStatus(false),
-    };
-  }
-
-  const status = await tokenVault.getStatus(sessionId);
-
-  if (options.refreshCookie) {
-    await tokenVault.initializeSession(
-      sessionId,
-      sessionManager.buildSessionTimestamps(!status.hasSession)
-    );
-    sessionManager.writeSessionCookie(res, sessionId);
-  }
-
-  return {
-    sessionId,
-    status: options.refreshCookie ? await tokenVault.getStatus(sessionId) : status,
-  };
-}
-
-async function requireConnectedSession(req, res) {
-  const session = await getSessionStatus(req, res, { refreshCookie: true });
-
-  if (!session.sessionId || !session.status.connected) {
-    throw new AppError({
-      status: 412,
-      code: "EBAY_AUTH_REQUIRED",
-      message: "Connect eBay before calling tool endpoints.",
-    });
-  }
-
-  return session;
-}
 
 app.get("/", (_req, res) => {
   res.type("html").send(renderHome(config));
@@ -451,37 +378,11 @@ app.use(
   })
 );
 
-app.get("/api/oauth/ebay/status", async (req, res) => {
-  setNoStore(res);
-  const session = await getSessionStatus(req, res, { refreshCookie: true });
-  res.json({
-    callbackUrl: config.callbackUrl,
-    environment: config.ebay.environment,
-    storageDriver: config.storage.driver,
-    session: {
-      hasCookie: Boolean(session.sessionId),
-    },
-    tokenStatus: session.status,
-    scopeCount: config.ebay.scopes.length,
-  });
-});
-
-app.post("/api/oauth/ebay/disconnect", async (req, res) => {
-  setNoStore(res);
-  const sessionId = getSessionId(req);
-  if (sessionId) {
-    await tokenVault.disconnect(sessionId);
-  }
-  sessionManager.clearSessionCookie(res);
-  res.json({
-    ok: true,
-    tokenStatus: buildDisconnectedStatus(false),
-  });
-});
+app.use(authFlow.router);
 
 app.post("/api/gemini/session", async (req, res) => {
-  setNoStore(res);
-  const session = await getSessionStatus(req, res, { refreshCookie: true });
+  authFlow.setNoStore(res);
+  const session = await authFlow.getSessionStatus(req, res, { refreshCookie: true });
 
   if (!session.sessionId || !session.status.connected) {
     res.status(412).json({
@@ -524,131 +425,6 @@ app.post("/api/gemini/session", async (req, res) => {
     });
   }
 });
-
-app.get("/auth/ebay/start", async (req, res) => {
-  const sessionId = await ensureSession(req, res);
-  const state = createSignedState(config.session.secret, {
-    iat: Date.now(),
-    sessionId,
-    returnTo: sessionManager.sanitizeReturnTo(
-      typeof req.query.returnTo === "string"
-        ? req.query.returnTo
-        : config.frontendOrigin
-    ),
-  });
-
-  const authUrl = ebayAuthToken.generateUserAuthorizationUrl(
-    config.ebay.environment,
-    config.ebay.scopes,
-    { state, prompt: "login" }
-  );
-
-  res.redirect(authUrl);
-});
-
-async function handleEbayCallback(req, res) {
-  const querySchema = z.object({
-    code: z.string().optional(),
-    state: z.string().optional(),
-    error: z.string().optional(),
-    error_description: z.string().optional(),
-  });
-
-  try {
-    const query = querySchema.parse(req.query);
-
-    if (query.error) {
-      res
-        .status(400)
-        .type("html")
-        .send(
-          renderAuthResult({
-            ok: false,
-            title: "eBay authorization failed",
-            message: query.error_description || query.error,
-            details: JSON.stringify(query, null, 2),
-          })
-        );
-      return;
-    }
-
-    if (!query.code || !query.state) {
-      res
-        .status(400)
-        .type("html")
-        .send(
-          renderAuthResult({
-            ok: false,
-            title: "Missing OAuth callback fields",
-            message:
-              "The callback did not include both code and state. Check the eBay redirect URI configuration.",
-            details: JSON.stringify(
-              {
-                callbackUrl: config.callbackUrl,
-                redirectUriName: config.ebay.redirectUriName,
-              },
-              null,
-              2
-            ),
-          })
-        );
-      return;
-    }
-
-    const state = verifySignedState(config.session.secret, query.state);
-    const tokenResponse = await ebayAuthToken.exchangeCodeForAccessToken(
-      config.ebay.environment,
-      query.code
-    );
-    const tokenPayload =
-      typeof tokenResponse === "string"
-        ? JSON.parse(tokenResponse)
-        : tokenResponse;
-
-    await ensureSession(req, res, state.sessionId);
-    await tokenVault.save(state.sessionId, {
-      ...tokenPayload,
-      obtainedAt: new Date().toISOString(),
-    }, sessionManager.buildSessionTimestamps(false));
-
-    res
-      .status(200)
-      .type("html")
-      .send(
-        renderAuthRedirect({
-          title: "eBay connected",
-          message:
-            "Authorization finished. Finalizing your session and returning to the app.",
-          redirectTo: state.returnTo,
-        })
-      );
-  } catch (error) {
-    res
-      .status(500)
-      .type("html")
-      .send(
-        renderAuthResult({
-          ok: false,
-          title: "OAuth callback processing failed",
-          message: error instanceof Error ? error.message : String(error),
-          details: JSON.stringify(
-            {
-              callbackUrl: config.callbackUrl,
-              redirectUriName: config.ebay.redirectUriName,
-            },
-            null,
-            2
-          ),
-        })
-      );
-  }
-}
-
-app.get(config.callbackPath, handleEbayCallback);
-
-if (config.callbackPath !== "/oauth/ebay/callback") {
-  app.get("/oauth/ebay/callback", handleEbayCallback);
-}
 
 app.listen(config.port, () => {
   console.log(
