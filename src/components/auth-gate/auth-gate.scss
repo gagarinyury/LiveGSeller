@@ -35,6 +35,17 @@
   text-transform: uppercase;
 }
 
+.auth-gate__kicker {
+  display: inline-flex;
+  width: fit-content;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid rgba(121, 208, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(16, 29, 37, 0.8);
+  color: var(--Neutral-90);
+  font-size: 0.82rem;
+}
+
 .auth-gate__hero h1 {
   margin: 0;
   max-width: 12ch;
@@ -96,6 +107,31 @@
   color: var(--Red-400);
 }
 
+.auth-gate__bullets {
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.auth-gate__bullets li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--Neutral-90);
+  font-size: 0.96rem;
+}
+
+.auth-gate__bullets li::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--Blue-400), #79d0ff);
+  box-shadow: 0 0 0 4px rgba(31, 148, 255, 0.12);
+}
+
 .auth-gate__grid {
   width: min(960px, 100%);
   margin: 0 auto;
@@ -125,9 +161,76 @@
 @media (max-width: 900px) {
   .auth-gate {
     padding: 1rem;
+    align-content: start;
   }
 
   .auth-gate__grid {
     grid-template-columns: 1fr;
+  }
+
+  .auth-gate__hero {
+    padding: 1.4rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .auth-gate {
+    gap: 1rem;
+    padding: 0.85rem;
+  }
+
+  .auth-gate__hero,
+  .auth-gate__card {
+    border-radius: 22px;
+  }
+
+  .auth-gate__hero {
+    padding: 1.1rem;
+    gap: 0.8rem;
+  }
+
+  .auth-gate__hero h1 {
+    max-width: 11ch;
+    font-size: clamp(2rem, 9vw, 2.8rem);
+    line-height: 0.98;
+  }
+
+  .auth-gate__body,
+  .auth-gate__trust,
+  .auth-gate__card p {
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+
+  .auth-gate__actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .auth-gate__primary,
+  .auth-gate__secondary {
+    width: 100%;
+    min-height: 52px;
+  }
+
+  .auth-gate__grid {
+    gap: 0.75rem;
+  }
+
+  .auth-gate__card {
+    padding: 1rem;
+    gap: 0.55rem;
+  }
+
+  .auth-gate__card h2 {
+    font-size: 0.95rem;
+  }
+
+  .auth-gate__bullets {
+    gap: 0.45rem;
+  }
+
+  .auth-gate__bullets li {
+    font-size: 0.92rem;
   }
 }

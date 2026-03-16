@@ -11,11 +11,11 @@ export default function AuthGate({ authError, connectUrl }: AuthGateProps) {
     <main className="auth-gate">
       <section className="auth-gate__hero">
         <p className="auth-gate__eyebrow">AI eBay Seller</p>
-        <h1>Show the item. Speak naturally. Publish faster.</h1>
+        <span className="auth-gate__kicker">Phone-ready listing workflow</span>
+        <h1>Connect eBay and start listing from your camera.</h1>
         <p className="auth-gate__body">
-          Connect your eBay seller account to unlock live camera-assisted item
-          recognition, guided listing interviews, pricing help, and structured
-          draft generation.
+          Use live camera, voice, and backend tools to build drafts, attach
+          photos, and confirm publish actions safely.
         </p>
         <div className="auth-gate__actions">
           <a className="auth-gate__primary" href={connectUrl}>
@@ -26,36 +26,39 @@ export default function AuthGate({ authError, connectUrl }: AuthGateProps) {
           </a>
         </div>
         <p className="auth-gate__trust">
-          Secure server-side eBay OAuth. Seller tokens stay on the backend.
+          Secure server-side eBay OAuth. Tokens stay on the backend and this
+          browser gets its own seller session.
         </p>
         {authError ? <p className="auth-gate__error">{authError}</p> : null}
+        <ul className="auth-gate__bullets" aria-label="What unlocks after connect">
+          <li>Live listing interview</li>
+          <li>Camera photo capture</li>
+          <li>Safer publish confirmation</li>
+        </ul>
       </section>
 
       <section className="auth-gate__grid">
         <article className="auth-gate__card">
-          <h2>Live multimodal seller workflow</h2>
+          <h2>Show the item</h2>
           <p>
-            Use voice and camera together so the assistant can identify an item,
-            ask follow-up questions, and keep the listing draft moving without
-            breaking the conversation.
+            Start from camera and voice so the assistant can identify the item
+            and keep a real draft moving on screen.
           </p>
         </article>
 
         <article className="auth-gate__card">
-          <h2>Smarter listing prep</h2>
+          <h2>Capture clean photos</h2>
           <p>
-            We are wiring in category lookup, pricing guidance, item specifics,
-            and validation so the JSON draft on screen becomes the real source
-            of truth.
+            Use the live camera, switch lenses, take explicit listing photos,
+            and attach them straight to the current draft.
           </p>
         </article>
 
         <article className="auth-gate__card auth-gate__card--accent">
-          <h2>Built for fast eBay ops</h2>
+          <h2>Confirm before side effects</h2>
           <p>
-            The goal is simple: less manual form work, better quality listings,
-            and safer publish flows with explicit confirmation before anything
-            hits the marketplace.
+            Publish, revise, and end-listing actions stay confirmation-gated so
+            nothing hits eBay by surprise.
           </p>
         </article>
       </section>

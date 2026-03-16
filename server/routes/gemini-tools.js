@@ -9,6 +9,16 @@ function createGeminiToolsRouter({
 }) {
   const router = express.Router();
 
+  router.use((req, res, next) => {
+    res.setHeader(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, private"
+    );
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
   async function getToolContext(req, res) {
     const session = await requireConnectedSession(req, res);
     const seller = await sellerContextService.resolve(session.sessionId);

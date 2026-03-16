@@ -132,6 +132,7 @@ function App() {
 
         const statusResponse = await fetch(`${BACKEND_URL}/api/oauth/ebay/status`, {
           credentials: "include",
+          cache: "no-store",
         });
         const statusPayload = (await statusResponse.json()) as AuthStatusResponse;
 
@@ -160,6 +161,7 @@ function App() {
           `${BACKEND_URL}/api/onboarding/status`,
           {
             credentials: "include",
+            cache: "no-store",
           }
         );
         const onboardingStatusPayload =
@@ -198,6 +200,7 @@ function App() {
             `${BACKEND_URL}/api/onboarding/defaults`,
             {
               credentials: "include",
+              cache: "no-store",
             }
           );
           const onboardingDefaultsPayload =

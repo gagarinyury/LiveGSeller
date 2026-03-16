@@ -9,6 +9,16 @@ function createOnboardingRouter({
 }) {
   const router = express.Router();
 
+  router.use((req, res, next) => {
+    res.setHeader(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, private"
+    );
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
   router.get("/status", async (req, res) => {
     try {
       const session = await requireConnectedSession(req, res);

@@ -277,6 +277,15 @@ function buildDisconnectedStatus(hasSession = false) {
   };
 }
 
+function setNoStore(res) {
+  res.setHeader(
+    "Cache-Control",
+    "no-store, no-cache, must-revalidate, private"
+  );
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+}
+
 async function getSessionStatus(req, res, options = {}) {
   const sessionId = getSessionId(req);
   if (!sessionId) {
@@ -408,6 +417,7 @@ app.use(
 );
 
 app.get("/api/oauth/ebay/status", async (req, res) => {
+  setNoStore(res);
   const session = await getSessionStatus(req, res, { refreshCookie: true });
   res.json({
     callbackUrl: config.callbackUrl,
@@ -422,6 +432,7 @@ app.get("/api/oauth/ebay/status", async (req, res) => {
 });
 
 app.post("/api/oauth/ebay/disconnect", async (req, res) => {
+  setNoStore(res);
   const sessionId = getSessionId(req);
   if (sessionId) {
     await tokenVault.disconnect(sessionId);
@@ -434,6 +445,7 @@ app.post("/api/oauth/ebay/disconnect", async (req, res) => {
 });
 
 app.post("/api/gemini/session", async (req, res) => {
+  setNoStore(res);
   const session = await getSessionStatus(req, res, { refreshCookie: true });
 
   if (!session.sessionId || !session.status.connected) {
