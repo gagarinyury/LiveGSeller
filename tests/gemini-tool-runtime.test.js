@@ -283,6 +283,103 @@ test("Gemini runtime returns controlled invalid input errors for malformed publi
   );
 });
 
+test("Gemini runtime normalizes fallback intentText aliases for start_or_continue_listing", async () => {
+  let receivedIntent = null;
+  const registry = createPublicLiveRegistry({
+    liveFlowService: {
+      ...createRegistryServices().liveFlowService,
+      async startOrContinueListing(args) {
+        receivedIntent = args.intentText;
+        return createFlowResult({
+          nextQuestion: `Need one more detail about: ${args.intentText}`,
+          reviewReady: false,
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["photos"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+        });
+      },
+    },
+  });
+  const auditLogger = createRecordingAuditLogger();
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  const result = await runtime.execute(
+    {
+      toolName: "start_or_continue_listing",
+      args: {
+        text: "Sell my iPhone 15 Pro",
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(receivedIntent, "Sell my iPhone 15 Pro");
+  assert.match(result.result.nextQuestion, /Sell my iPhone 15 Pro/);
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_input_validated" &&
+        record.toolName === "start_or_continue_listing" &&
+        record.payload?.normalizedArgs?.intentText === "Sell my iPhone 15 Pro"
+    )
+  );
+});
+
+test("Gemini runtime normalizes facts aliases for submit_listing_facts", async () => {
+  let receivedFacts = null;
+  const registry = createPublicLiveRegistry({
+    liveFlowService: {
+      ...createRegistryServices().liveFlowService,
+      async submitListingFacts(args) {
+        receivedFacts = args.factsText;
+        return createFlowResult();
+      },
+    },
+  });
+  const auditLogger = createRecordingAuditLogger();
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  await runtime.execute(
+    {
+      toolName: "submit_listing_facts",
+      args: {
+        draftId: "draft-1",
+        facts: ["iPhone 15 Pro", "256GB", "excellent condition"],
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(receivedFacts, "iPhone 15 Pro. 256GB. excellent condition");
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_input_validated" &&
+        record.toolName === "submit_listing_facts" &&
+        record.payload?.normalizedArgs?.factsText ===
+          "iPhone 15 Pro. 256GB. excellent condition"
+    )
+  );
+});
+
 test("Gemini runtime suppresses duplicate execution for the same functionCallId", async () => {
   let submitCalls = 0;
   const registry = createPublicLiveRegistry({

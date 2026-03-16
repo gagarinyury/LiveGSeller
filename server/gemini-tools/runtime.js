@@ -214,9 +214,14 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
     });
 
     try {
+      let normalizedArgs = args || {};
       let parsedArgs;
       try {
-        parsedArgs = adapter.parseInput(args || {});
+        normalizedArgs =
+          typeof adapter.normalizeInput === "function"
+            ? adapter.normalizeInput(args || {}, context)
+            : args || {};
+        parsedArgs = adapter.parseInput(normalizedArgs);
       } catch (error) {
         const normalizedInputError =
           error instanceof ZodError
@@ -246,6 +251,7 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
               : normalizedInputError,
           payload: {
             rawArgs: args || {},
+            normalizedArgs,
           },
         });
         throw normalizedInputError;
@@ -262,6 +268,7 @@ function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
         source: "backend_runtime",
         payload: {
           rawArgs: args || {},
+          normalizedArgs,
           parsedArgs,
         },
       });

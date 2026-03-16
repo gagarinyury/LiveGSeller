@@ -39,7 +39,12 @@ const flowStateSchema = z.object({
 });
 
 function buildReviewPayload(record, validation) {
-  const draft = record.draft;
+  const draft =
+    validation?.draft && typeof validation.draft === "object"
+      ? validation.draft
+      : record.draft;
+  const status =
+    draft?.status || record.status || validation?.recommendedStatus || "draft";
   const reviewReady =
     Boolean(validation?.valid) && validation?.recommendedStatus === "ready";
 
@@ -66,7 +71,7 @@ function buildReviewPayload(record, validation) {
           ? draft.itemSpecifics
           : {},
       description: draft.description || "",
-      status: record.status || draft.status || "draft",
+      status,
     },
   };
 }
@@ -146,19 +151,43 @@ function createLiveFlowService({
       context
     );
     const draftRecord = await listingDraftLifecycleService.get({ draftId }, context);
-    const validationResult =
-      draftRecord.validation ||
-      (await validateListingDraftService.validate(
-        {
-          draftId,
-          requiredAspects: agentContext.requiredAspectNames || [],
-        },
-        context
-      ));
+    const validationResult = await validateListingDraftService.validate(
+      {
+        draftId,
+        requiredAspects: agentContext.requiredAspectNames || [],
+      },
+      context
+    );
+
+    const normalizedDraftRecord = {
+      ...draftRecord,
+      draft:
+        validationResult?.draft && typeof validationResult.draft === "object"
+          ? validationResult.draft
+          : draftRecord.draft,
+      validation: {
+        valid: Boolean(validationResult?.valid),
+        recommendedStatus:
+          validationResult?.recommendedStatus || draftRecord.status || "draft",
+        missingFields: Array.isArray(validationResult?.missingFields)
+          ? validationResult.missingFields
+          : [],
+        missingAspectNames: Array.isArray(validationResult?.missingAspectNames)
+          ? validationResult.missingAspectNames
+          : [],
+        warnings: Array.isArray(validationResult?.warnings)
+          ? validationResult.warnings
+          : [],
+      },
+      status:
+        validationResult?.draft?.status ||
+        validationResult?.recommendedStatus ||
+        draftRecord.status,
+    };
 
     return {
       agentContext,
-      draftRecord,
+      draftRecord: normalizedDraftRecord,
       validationResult,
     };
   }

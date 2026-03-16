@@ -93,6 +93,8 @@ function createAgentRouter({
             ? "rejected"
             : input.eventType === "tool_cancelled"
               ? "cancelled"
+              : input.eventType === "live_tool_response_sent"
+                ? "succeeded"
               : input.eventType === "live_tool_call_received"
                 ? "received"
                 : "started",

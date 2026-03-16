@@ -15,6 +15,7 @@ function createToolAdapter({
   outputSchema,
   destructive = false,
   summarizeConfirmation = () => null,
+  normalizeInput = (rawArgs) => rawArgs || {},
   execute,
 }) {
   return {
@@ -34,6 +35,7 @@ function createToolAdapter({
         })
       ),
     },
+    normalizeInput,
     parseInput(rawArgs) {
       return inputSchema.parse(rawArgs || {});
     },
@@ -44,7 +46,8 @@ function createToolAdapter({
       return execute(args, context);
     },
     async run(rawArgs, context) {
-      const args = inputSchema.parse(rawArgs || {});
+      const normalizedArgs = normalizeInput(rawArgs || {}, context);
+      const args = inputSchema.parse(normalizedArgs);
       const result = await execute(args, context);
       return outputSchema.parse(result);
     },

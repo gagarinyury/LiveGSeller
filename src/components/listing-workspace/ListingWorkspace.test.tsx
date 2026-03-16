@@ -47,6 +47,7 @@ function createMockClient(): MockClient {
 
 let mockClient = createMockClient();
 const setConfig = jest.fn();
+let mockAgent: any;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -55,7 +56,7 @@ beforeEach(() => {
     client: mockClient,
     setConfig,
   });
-  mockUseAgentOrchestrator.mockReturnValue({
+  mockAgent = {
     traceId: null,
     traceEvents: [],
     plannerSummary: null,
@@ -67,7 +68,8 @@ beforeEach(() => {
     recordLiveEvent: jest.fn().mockResolvedValue(undefined),
     requestPlanNextStep: jest.fn().mockResolvedValue(null),
     refreshTrace: jest.fn().mockResolvedValue([]),
-  });
+  };
+  mockUseAgentOrchestrator.mockReturnValue(mockAgent);
   global.fetch = jest.fn();
 });
 
@@ -225,6 +227,17 @@ test("executes a public review tool call and returns the tool response to Gemini
 
   expect(await screen.findByText(/Your draft is ready/i)).toBeInTheDocument();
   expect(screen.getAllByText(/iPhone 13 Pro Max/i).length).toBeGreaterThan(0);
+  expect(mockAgent.requestPlanNextStep).not.toHaveBeenCalled();
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventType: "live_tool_response_sent",
+      functionCallId: "fc-1",
+      toolName: "request_publish_review",
+      payload: expect.objectContaining({
+        responseKind: "success",
+      }),
+    })
+  );
 });
 
 test("shows confirmation UI for confirm_publish_listing and supports reject/confirm", async () => {
@@ -299,6 +312,16 @@ test("shows confirmation UI for confirm_publish_listing and supports reject/conf
       ],
     });
   });
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventType: "live_tool_response_sent",
+      functionCallId: "fc-2",
+      toolName: "confirm_publish_listing",
+      payload: expect.objectContaining({
+        responseKind: "cancelled",
+      }),
+    })
+  );
 
   (global.fetch as jest.Mock).mockResolvedValueOnce({
     ok: false,
@@ -364,6 +387,16 @@ test("shows confirmation UI for confirm_publish_listing and supports reject/conf
       ],
     });
   });
+  expect(mockAgent.recordLiveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventType: "live_tool_response_sent",
+      functionCallId: "fc-3",
+      toolName: "confirm_publish_listing",
+      payload: expect.objectContaining({
+        responseKind: "success",
+      }),
+    })
+  );
 });
 
 test("surfaces captured assets immediately in the workspace", async () => {

@@ -1,6 +1,9 @@
 const { z } = require("zod");
 const { createToolAdapter } = require("../create-adapter");
 const { flowStateSchema } = require("../live-flow-service");
+const {
+  normalizeStartOrContinueListingArgs,
+} = require("../live-input-normalizers");
 
 const startOrContinueListingInputSchema = z.object({
   intentText: z.string().trim().min(1),
@@ -14,6 +17,7 @@ function createStartOrContinueListingAdapter({ liveFlowService }) {
       "Start a new listing or continue an existing draft from the user's spoken intent.",
     inputSchema: startOrContinueListingInputSchema,
     outputSchema: flowStateSchema,
+    normalizeInput: normalizeStartOrContinueListingArgs,
     async execute(args, context) {
       return liveFlowService.startOrContinueListing(args, context);
     },

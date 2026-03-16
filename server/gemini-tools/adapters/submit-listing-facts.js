@@ -1,6 +1,9 @@
 const { z } = require("zod");
 const { createToolAdapter } = require("../create-adapter");
 const { flowStateSchema } = require("../live-flow-service");
+const {
+  normalizeSubmitListingFactsArgs,
+} = require("../live-input-normalizers");
 
 const submitListingFactsInputSchema = z.object({
   draftId: z.string().trim().min(1),
@@ -16,6 +19,7 @@ function createSubmitListingFactsAdapter({ liveFlowService }) {
       "Submit raw facts from the conversation or camera so the backend can normalize and update the draft.",
     inputSchema: submitListingFactsInputSchema,
     outputSchema: flowStateSchema,
+    normalizeInput: normalizeSubmitListingFactsArgs,
     async execute(args, context) {
       return liveFlowService.submitListingFacts(args, context);
     },

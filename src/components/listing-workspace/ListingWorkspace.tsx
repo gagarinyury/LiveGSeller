@@ -516,6 +516,19 @@ function ListingWorkspaceComponent({
       if (outcome.kind === "success") {
         applyToolResult(toolName, outcome.result);
         void agent.observeTrace(outcome.traceId);
+        void agent.recordLiveEvent({
+          eventType: "live_tool_response_sent",
+          traceId: outcome.traceId || agent.traceId,
+          draftId:
+            typeof outcome.result?.draftId === "string"
+              ? outcome.result.draftId
+              : currentDraft?.draftId || null,
+          functionCallId: functionCall.id || null,
+          toolName,
+          payload: {
+            responseKind: "success",
+          },
+        });
         client.sendToolResponse(
           buildFunctionResponse(functionCall, {
             output: outcome.result,
@@ -536,6 +549,17 @@ function ListingWorkspaceComponent({
         return;
       }
 
+      void agent.recordLiveEvent({
+        eventType: "live_tool_response_sent",
+        traceId: outcome.traceId || agent.traceId,
+        draftId: currentDraft?.draftId || null,
+        functionCallId: functionCall.id || null,
+        toolName,
+        payload: {
+          responseKind: "error",
+          code: outcome.error.code,
+        },
+      });
       client.sendToolResponse(
         buildFunctionResponse(functionCall, {
           error: outcome.error,
@@ -543,7 +567,14 @@ function ListingWorkspaceComponent({
       );
       void agent.observeTrace(outcome.traceId);
     },
-    [agent, applyToolResult, client, executeToolViaBackend, queuePendingConfirmation]
+    [
+      agent,
+      applyToolResult,
+      client,
+      currentDraft?.draftId,
+      executeToolViaBackend,
+      queuePendingConfirmation,
+    ]
   );
 
   useEffect(() => {
@@ -818,6 +849,17 @@ function ListingWorkspaceComponent({
       activePendingConfirmation.origin === "toolcall" &&
       activePendingConfirmation.functionCallId
     ) {
+      void agent.recordLiveEvent({
+        eventType: "live_tool_response_sent",
+        traceId: agent.traceId,
+        draftId: currentDraft?.draftId || null,
+        functionCallId: activePendingConfirmation.functionCallId,
+        toolName: activePendingConfirmation.toolName,
+        payload: {
+          responseKind: "cancelled",
+          code: "USER_CANCELLED",
+        },
+      });
       client.sendToolResponse(
         buildFunctionResponse(
           {

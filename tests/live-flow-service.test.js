@@ -335,3 +335,199 @@ test("request_publish_review returns a missing-field question when the draft is 
   assert.equal(result.reviewReady, false);
   assert.equal(result.nextQuestion, "Please add listing photos before publishing.");
 });
+
+test("submit_listing_facts returns a consistent post-update draft snapshot", async () => {
+  const persistedDraft = createDraft({
+    title: "iPhone 15 Pro",
+    condition: null,
+    price: null,
+    description: "",
+    itemSpecifics: {},
+    photos: [],
+    status: "draft",
+  });
+
+  const updateService = {
+    async update(args) {
+      persistedDraft.title = args.patch.title || persistedDraft.title;
+      persistedDraft.condition = args.patch.condition || persistedDraft.condition;
+      persistedDraft.description =
+        args.patch.description || persistedDraft.description;
+      persistedDraft.itemSpecifics = {
+        ...persistedDraft.itemSpecifics,
+        ...(args.patch.itemSpecifics || {}),
+      };
+      return {
+        draftId: args.draftId,
+        draft: { ...persistedDraft },
+        status: "draft",
+        changedFields: Object.keys(args.patch),
+        mediaAssetIds: [],
+      };
+    },
+  };
+
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          draftId: "draft-2",
+          status: "draft",
+          draft: { ...persistedDraft },
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["condition", "description", "price", "photos"],
+            missingAspectNames: ["Marque", "Modèle", "Couleur"],
+            warnings: [],
+          },
+        });
+      },
+    },
+    updateListingDraftService: updateService,
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-2",
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: ["price", "photos"],
+          missingAspectNames: [],
+          warnings: [],
+          draft: {
+            ...persistedDraft,
+            condition: "used_excellent",
+            description: "Validated description.",
+            itemSpecifics: {
+              Marque: "Apple",
+              Modèle: "iPhone 15 Pro",
+              Couleur: "Silver",
+            },
+            status: "draft",
+          },
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        return {};
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: { ...persistedDraft },
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["condition", "description", "price", "photos"],
+            missingAspectNames: ["Marque", "Modèle", "Couleur"],
+            warnings: [],
+          },
+          requiredAspectNames: ["Marque", "Modèle", "Couleur"],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan() {
+        return {
+          traceId: "trace-2",
+          output: {
+            draftPatch: {
+              title: "iPhone 15 Pro",
+              condition: "used_excellent",
+              description: "Validated description.",
+              itemSpecifics: {
+                Marque: "Apple",
+                Modèle: "iPhone 15 Pro",
+                Couleur: "Silver",
+              },
+            },
+            nextQuestion: "What price would you like to set?",
+            toolIntent: null,
+            reasonSummary: "The remaining required field is price.",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: persistedDraft.title || null,
+            categoryId: "9355",
+            condition: persistedDraft.condition,
+            price: persistedDraft.price,
+            description: persistedDraft.description || null,
+            itemSpecificKeys: Object.keys(persistedDraft.itemSpecifics || {}),
+            photoCount: Array.isArray(persistedDraft.photos)
+              ? persistedDraft.photos.length
+              : 0,
+          },
+          validation: input.validation,
+          requiredAspectNames: ["Marque", "Modèle", "Couleur"],
+          allowedConditionValues: ["used_excellent"],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: "fallback",
+          toolIntent: null,
+          reasonSummary: "fallback",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName !== "update_listing_draft") {
+          return null;
+        }
+        return {
+          async run(args, context) {
+            return updateService.update(args, context);
+          },
+        };
+      },
+    },
+  });
+
+  const result = await service.submitListingFacts(
+    {
+      draftId: "draft-2",
+      factsText: "iPhone 15 Pro, silver, excellent condition.",
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(result.draft.condition, "used_excellent");
+  assert.equal(result.review.condition, "used_excellent");
+  assert.equal(result.review.description, "Validated description.");
+  assert.deepEqual(result.validation.missingFields, ["price", "photos"]);
+  assert.deepEqual(result.validation.missingAspectNames, []);
+  assert.equal(result.nextQuestion, "What price would you like to set?");
+});
