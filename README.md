@@ -139,6 +139,58 @@ Build the production bundle:
 npm run build
 ```
 
+## Reproducible Testing
+
+Judges can verify the project at two levels.
+
+### 1. Fast automated verification
+
+This proves the repo installs, tests, and builds cleanly.
+
+```bash
+npm install
+npm run test:server
+CI=true npm test -- --runInBand
+npm run build
+```
+
+Expected result:
+
+- server tests pass
+- frontend tests pass
+- production build completes successfully
+
+### 2. Live agent proof flow
+
+This proves the actual Gemini Live seller loop on the deployed stack.
+
+Requirements:
+
+- a connected seller session
+- valid backend environment variables
+- `APP_SESSION_SECRET` available locally
+
+Run the CLI proof harness:
+
+```bash
+APP_SESSION_SECRET=... \
+npm run live:cli -- \
+  --session-id <connected-session-id> \
+  --scenario full-seller-loop \
+  --photo-dir /absolute/path/to/photo-folder \
+  --summary-file /tmp/full-seller-loop.json
+```
+
+Expected result:
+
+- the command exits with status `0`
+- `/tmp/full-seller-loop.json` is created
+- the summary includes a real `draftId`, `offerId`, and `listingId`
+- the run proves `create -> review -> publish -> revise -> end`
+- backend audit traces confirm tool execution, not just model narration
+
+For deeper proof details and scenario coverage, see [docs/TEST_MATRIX.md](docs/TEST_MATRIX.md).
+
 ## Production
 
 - Live app: [https://live-agent-backend-44dyqtldla-ew.a.run.app](https://live-agent-backend-44dyqtldla-ew.a.run.app)
