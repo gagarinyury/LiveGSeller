@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LiveGSeller Responsive Shell Preview</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg-top: #dfe5ee;
+        --bg-bottom: #eef2f7;
+        --panel: rgba(255, 255, 255, 0.86);
+        --panel-strong: rgba(255, 255, 255, 0.94);
+        --text: #162032;
+        --muted: #5b6984;
+        --line: rgba(17, 24, 39, 0.08);
+        --blue: #3665f3;
+        --blue-soft: rgba(54, 101, 243, 0.1);
+        --blue-pill: #f2edff;
+        --green-soft: rgba(13, 156, 83, 0.1);
+        --shadow: 0 18px 44px rgba(59, 68, 92, 0.1);
+        --radius-xl: 28px;
+        --radius-lg: 22px;
+        --radius-md: 16px;
+        --font: "Space Mono", "SFMono-Regular", ui-monospace, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: var(--font);
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(54, 101, 243, 0.16), transparent 26%),
+          radial-gradient(circle at bottom right, rgba(0, 180, 216, 0.08), transparent 22%),
+          linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 50%, #d8dde7 100%);
+      }
+
+      .page {
+        width: min(1500px, 100%);
+        margin: 0 auto;
+        padding: 16px;
+        display: grid;
+        gap: 14px;
+      }
+
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        background: rgba(255, 255, 255, 0.76);
+        box-shadow: var(--shadow);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .brand-mark {
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-weight: 700;
+        background: linear-gradient(135deg, #3665f3, #7b61ff 70%, #00b4d8);
+      }
+
+      .eyebrow {
+        margin: 0 0 4px;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #5f6b85;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .chip,
+      .button,
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+        color: var(--text);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .chip {
+        background: var(--blue-pill);
+        color: #5b3ec8;
+        border-color: #ddd1ff;
+      }
+
+      .badge {
+        background: var(--green-soft);
+        color: #0d7a42;
+        border-color: rgba(13, 156, 83, 0.18);
+      }
+
+      .console-toggle {
+        gap: 8px;
+      }
+
+      .shell {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: minmax(0, 1.1fr) minmax(340px, 0.9fr);
+        align-items: start;
+      }
+
+      .stage {
+        display: grid;
+        gap: 14px;
+      }
+
+      .card {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        background:
+          radial-gradient(circle at top right, rgba(54, 101, 243, 0.08), transparent 28%),
+          linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(247, 250, 255, 0.96));
+        box-shadow: var(--shadow);
+      }
+
+      .preview-card {
+        display: grid;
+        gap: 12px;
+        padding: 16px;
+      }
+
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: flex-start;
+      }
+
+      h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+      }
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      .mini-badge {
+        display: inline-flex;
+        align-items: center;
+        min-height: 30px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid #dce3f0;
+        background: rgba(255, 255, 255, 0.9);
+        color: var(--blue);
+        font-size: 12px;
+      }
+
+      .preview {
+        position: relative;
+        min-height: 300px;
+        border-radius: var(--radius-lg);
+        border: 1px solid #dfe5f0;
+        overflow: hidden;
+        background:
+          radial-gradient(circle at top right, rgba(54, 101, 243, 0.14), transparent 30%),
+          linear-gradient(180deg, #eef2fa 0%, #e8edf7 100%);
+        display: grid;
+        place-items: center;
+        text-align: center;
+        padding: 18px;
+      }
+
+      .preview::before,
+      .preview::after {
+        content: "";
+        position: absolute;
+        inset: auto;
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(54, 101, 243, 0.16);
+      }
+
+      .preview::after {
+        width: 200px;
+        height: 200px;
+        border-width: 1px;
+        border-color: rgba(54, 101, 243, 0.1);
+      }
+
+      .preview-icon {
+        position: relative;
+        z-index: 1;
+        font-size: 58px;
+        margin-bottom: 12px;
+      }
+
+      .preview-copy {
+        position: relative;
+        z-index: 1;
+        max-width: 26ch;
+      }
+
+      .hero-note {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(54, 101, 243, 0.12);
+        background: rgba(255, 255, 255, 0.74);
+        font-size: 14px;
+      }
+
+      .status-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        align-items: center;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 34px;
+        padding: 0 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.74);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .controls {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding: 14px;
+        border-radius: var(--radius-xl);
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.64);
+        box-shadow: var(--shadow);
+      }
+
+      .control {
+        min-height: 60px;
+        display: grid;
+        place-items: center;
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.88);
+        color: #24324f;
+        font-size: 22px;
+      }
+
+      .control--primary {
+        background: linear-gradient(135deg, #3665f3, #78b8ff);
+        color: #fff;
+        box-shadow: 0 12px 24px rgba(54, 101, 243, 0.2);
+      }
+
+      .workspace {
+        display: grid;
+        gap: 12px;
+      }
+
+      .summary-card,
+      .media-card,
+      .advanced-card {
+        padding: 14px;
+      }
+
+      .eyebrow-small {
+        margin: 0 0 8px;
+        color: #5874a7;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 11px;
+      }
+
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .summary-item {
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(54, 101, 243, 0.04);
+        border: 1px solid rgba(54, 101, 243, 0.08);
+      }
+
+      .summary-item span {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        color: #66758f;
+        text-transform: uppercase;
+      }
+
+      .summary-item strong {
+        font-size: 14px;
+      }
+
+      .pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+
+      .pill {
+        min-height: 28px;
+        padding: 0 10px;
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        border: 1px solid rgba(54, 101, 243, 0.1);
+        background: rgba(54, 101, 243, 0.06);
+        color: #2143a8;
+        font-size: 12px;
+      }
+
+      .media-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .media-tile {
+        padding: 10px;
+        border-radius: 16px;
+        border: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.72);
+      }
+
+      .media-thumb {
+        aspect-ratio: 4 / 3;
+        border-radius: 12px;
+        background:
+          linear-gradient(135deg, rgba(54, 101, 243, 0.18), rgba(120, 184, 255, 0.16)),
+          linear-gradient(180deg, #dfe6f3, #ecf0f8);
+        margin-bottom: 8px;
+      }
+
+      .advanced-stack {
+        display: grid;
+        gap: 10px;
+      }
+
+      .advanced-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .plus {
+        color: #5874a7;
+      }
+
+      .console-drawer {
+        position: fixed;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: min(360px, 100vw);
+        padding: 18px;
+        background: rgba(10, 12, 18, 0.96);
+        color: #e1e2e3;
+        transform: translateX(-105%);
+        transition: transform 180ms ease;
+        z-index: 20;
+      }
+
+      .console-drawer.is-visible {
+        transform: translateX(0);
+      }
+
+      .demo-note {
+        padding: 12px 14px;
+        border-radius: 18px;
+        background: rgba(255, 255, 255, 0.62);
+        border: 1px dashed rgba(17, 24, 39, 0.12);
+        color: #5b6984;
+        font-size: 13px;
+      }
+
+      @media (max-width: 1400px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 1280px) {
+        .controls {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 760px) {
+        .page {
+          padding: 10px;
+        }
+
+        .header {
+          padding: 14px;
+          border-radius: 22px;
+        }
+
+        .header,
+        .card-header,
+        .status-row {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .summary-grid,
+        .media-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .controls {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .preview {
+          min-height: 240px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="console-drawer" aria-hidden="true">
+      <strong>Console drawer</strong>
+      <p style="margin-top: 10px; color: #b4bccb">
+        Hidden by default. Open only when you need logs or manual debug input.
+      </p>
+    </aside>
+
+    <main class="page">
+      <header class="header">
+        <div class="brand">
+          <div class="brand-mark">AI</div>
+          <div>
+            <p class="eyebrow">Gemini Live seller agent</p>
+            <h1>LiveGSeller</h1>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <div class="button console-toggle">⌘ Console</div>
+          <div class="chip">Gemini Live</div>
+          <div class="badge">eBay seller connected</div>
+          <div class="button">Disconnect eBay</div>
+        </div>
+      </header>
+
+      <section class="shell">
+        <section class="stage">
+          <article class="card preview-card">
+            <div class="card-header">
+              <div>
+                <h2>Camera, voice, and photo intake</h2>
+                <p>
+                  Keep the live scan active, take photos, or upload from your
+                  device before the agent builds the draft.
+                </p>
+              </div>
+              <div class="mini-badge">Waiting for camera</div>
+            </div>
+
+            <div class="preview">
+              <div>
+                <div class="preview-icon">📷</div>
+                <p class="preview-copy">
+                  Camera ready for scan, upload, and live guidance.
+                </p>
+              </div>
+            </div>
+
+            <div class="hero-note">
+              <strong>Voice-first listing flow.</strong> At medium widths this
+              whole working area becomes one vertical stream instead of two
+              competing columns.
+            </div>
+          </article>
+
+          <div class="status-row">
+            <div class="status-pill">⋯ Ready to connect</div>
+            <div class="demo-note">
+              Target behavior: desktop keeps this compact, medium windows stack
+              into one main column, phone becomes fully linear.
+            </div>
+          </div>
+
+          <section class="controls">
+            <div class="control">🎙</div>
+            <div class="control">⋯</div>
+            <div class="control">🖥</div>
+            <div class="control">📹</div>
+            <div class="control">🔁</div>
+            <div class="control">📸</div>
+            <div class="control">⇪</div>
+            <div class="control control--primary">▶</div>
+          </section>
+        </section>
+
+        <section class="workspace">
+          <article class="card summary-card">
+            <p class="eyebrow-small">Compact draft summary</p>
+            <h2>Waiting for the first draft</h2>
+            <p>
+              5 Gemini tools loaded. Backend validation stays authoritative.
+            </p>
+            <div class="summary-grid">
+              <div class="summary-item">
+                <span>Status</span>
+                <strong>Waiting</strong>
+              </div>
+              <div class="summary-item">
+                <span>Photos</span>
+                <strong>0 attached</strong>
+              </div>
+              <div class="summary-item">
+                <span>Category</span>
+                <strong>Not set</strong>
+              </div>
+              <div class="summary-item">
+                <span>Validation</span>
+                <strong>Needs facts</strong>
+              </div>
+            </div>
+            <div class="pill-row">
+              <div class="pill">title missing</div>
+              <div class="pill">price missing</div>
+              <div class="pill">photos missing</div>
+            </div>
+          </article>
+
+          <article class="card media-card">
+            <h2>Attached Media</h2>
+            <p>
+              Use the camera button below to capture listing photos, or upload
+              them from your device.
+            </p>
+            <div class="media-grid">
+              <div class="media-tile">
+                <div class="media-thumb"></div>
+                <p>Photo slot / upload preview</p>
+              </div>
+              <div class="media-tile">
+                <div class="media-thumb"></div>
+                <p>Photo slot / upload preview</p>
+              </div>
+            </div>
+          </article>
+
+          <section class="advanced-stack">
+            <article class="card advanced-card">
+              <div class="advanced-row">
+                <strong>Advanced diagnostics</strong>
+                <span class="plus">+</span>
+              </div>
+            </article>
+            <article class="card advanced-card">
+              <div class="advanced-row">
+                <strong>Seller listings</strong>
+                <span class="plus">+</span>
+              </div>
+            </article>
+            <article class="card advanced-card">
+              <div class="advanced-row">
+                <strong>Latest tool payload</strong>
+                <span class="plus">+</span>
+              </div>
+            </article>
+          </section>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

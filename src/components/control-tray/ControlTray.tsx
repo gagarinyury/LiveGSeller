@@ -16,7 +16,7 @@
 
 import cn from "classnames";
 
-import { memo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { ChangeEvent, memo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { UseMediaStreamResult } from "../../hooks/use-media-stream-mux";
 import { useScreenCapture } from "../../hooks/use-screen-capture";
@@ -42,19 +42,41 @@ type MediaStreamButtonProps = {
   offIcon: string;
   start: () => Promise<any>;
   stop: () => any;
+  label: string;
+  className?: string;
 };
 
 /**
  * button used for triggering webcam or screen-capture
  */
 const MediaStreamButton = memo(
-  ({ isStreaming, onIcon, offIcon, start, stop }: MediaStreamButtonProps) =>
+  ({
+    isStreaming,
+    onIcon,
+    offIcon,
+    start,
+    stop,
+    label,
+    className,
+  }: MediaStreamButtonProps) =>
     isStreaming ? (
-      <button className="action-button" onClick={stop}>
+      <button
+        className={cn("action-button", className)}
+        onClick={stop}
+        aria-label={label}
+        title={label}
+        type="button"
+      >
         <span className="material-symbols-outlined">{onIcon}</span>
       </button>
     ) : (
-      <button className="action-button" onClick={start}>
+      <button
+        className={cn("action-button", className)}
+        onClick={start}
+        aria-label={label}
+        title={label}
+        type="button"
+      >
         <span className="material-symbols-outlined">{offIcon}</span>
       </button>
     )
@@ -76,10 +98,12 @@ function ControlTray({
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [isCapturingPhoto, setIsCapturingPhoto] = useState(false);
+  const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
   const [inVolume, setInVolume] = useState(0);
   const [audioRecorder] = useState(() => new AudioRecorder());
   const [muted, setMuted] = useState(false);
   const renderCanvasRef = useRef<HTMLCanvasElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const connectButtonRef = useRef<HTMLButtonElement>(null);
 
   const { client, connected, connect, disconnect, volume } =
@@ -244,22 +268,7 @@ function ControlTray({
       const file = new File([blob], `listing-photo-${Date.now()}.jpg`, {
         type: blob.type || "image/jpeg",
       });
-      const formData = new FormData();
-      formData.append("photos", file);
-
-      const response = await fetch(`${BACKEND_URL}/api/media/listing-photos`, {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      const payload = await response.json();
-      if (!response.ok || !Array.isArray(payload.assets) || payload.assets.length === 0) {
-        throw new Error(
-          payload.message || `Photo upload failed with status ${response.status}`
-        );
-      }
-
-      onPhotoCaptured(payload.assets[0]);
+      await uploadPhotoFiles([file]);
     } catch (error) {
       setCaptureError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -267,13 +276,73 @@ function ControlTray({
     }
   };
 
+  const uploadPhotoFiles = async (files: File[]) => {
+    const formData = new FormData();
+    files.forEach((file) => {
+      formData.append("photos", file);
+    });
+
+    const response = await fetch(`${BACKEND_URL}/api/media/listing-photos`, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+    const payload = await response.json();
+    if (!response.ok || !Array.isArray(payload.assets) || payload.assets.length === 0) {
+      throw new Error(
+        payload.message || `Photo upload failed with status ${response.status}`
+      );
+    }
+
+    payload.assets.forEach((asset: any) => onPhotoCaptured(asset));
+  };
+
+  const handleUploadPhotos = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (files.length === 0) {
+      return;
+    }
+
+    try {
+      setIsUploadingPhotos(true);
+      setCaptureError(null);
+      await uploadPhotoFiles(files);
+    } catch (error) {
+      setCaptureError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsUploadingPhotos(false);
+    }
+  };
+
   return (
     <section className="control-tray">
       <canvas style={{ display: "none" }} ref={renderCanvasRef} />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label="Choose listing photos"
+        onChange={(event) => void handleUploadPhotos(event)}
+      />
+      <div className="control-tray__status">
+        <div className="control-tray__audio-indicator">
+          <AudioPulse volume={volume} active={connected} hover={false} />
+          <span>{connected ? "Live session active" : "Ready to connect"}</span>
+        </div>
+      </div>
+
       <nav className={cn("actions-nav", { disabled: !connected })}>
         <button
-          className={cn("action-button mic-button")}
+          className={cn("action-button mic-button", {
+            connected: !muted,
+          })}
           onClick={() => setMuted(!muted)}
+          type="button"
+          aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+          title={muted ? "Unmute microphone" : "Mute microphone"}
         >
           {!muted ? (
             <span className="material-symbols-outlined filled">mic</span>
@@ -282,9 +351,23 @@ function ControlTray({
           )}
         </button>
 
-        <div className="action-button no-action outlined">
-          <AudioPulse volume={volume} active={connected} hover={false} />
-        </div>
+        {enableEditingSettings ? (
+          <SettingsDialog
+            triggerIcon="more_horiz"
+            triggerLabel="Settings"
+            triggerAriaLabel="Open settings"
+            triggerClassName="action-button outlined"
+          />
+        ) : (
+          <button
+            className="action-button outlined disabled"
+            type="button"
+            aria-label="Settings unavailable"
+            title="Settings unavailable"
+          >
+            <span className="material-symbols-outlined">more_horiz</span>
+          </button>
+        )}
 
         {supportsVideo && (
           <>
@@ -294,6 +377,12 @@ function ControlTray({
               stop={changeStreams()}
               onIcon="cancel_presentation"
               offIcon="present_to_all"
+              label={
+                screenCapture.isStreaming
+                  ? "Stop screen sharing"
+                  : "Share screen"
+              }
+              className="outlined"
             />
             <MediaStreamButton
               isStreaming={webcam.isStreaming}
@@ -301,25 +390,24 @@ function ControlTray({
               stop={changeStreams()}
               onIcon="videocam_off"
               offIcon="videocam"
+              label={
+                webcam.isStreaming ? "Stop camera preview" : "Start camera preview"
+              }
+              className="outlined"
             />
+          </>
+        )}
+        {supportsVideo ? (
+          <>
             <div className="control-tray__camera-tools">
               <button
                 className="action-button outlined"
                 type="button"
                 onClick={() => setCameraMenuOpen((open) => !open)}
+                aria-label="Switch camera"
+                title="Switch camera"
               >
                 <span className="material-symbols-outlined">cameraswitch</span>
-              </button>
-              <button
-                className="action-button outlined"
-                type="button"
-                onClick={handleTakePhoto}
-                disabled={!webcam.isStreaming || isCapturingPhoto}
-                title="Take listing photo"
-              >
-                <span className="material-symbols-outlined">
-                  {isCapturingPhoto ? "hourglass_top" : "photo_camera"}
-                </span>
               </button>
               {cameraMenuOpen ? (
                 <div className="control-tray__camera-menu">
@@ -343,30 +431,52 @@ function ControlTray({
                 </div>
               ) : null}
             </div>
+            <button
+              className="action-button outlined"
+              type="button"
+              onClick={handleTakePhoto}
+              disabled={!webcam.isStreaming || isCapturingPhoto}
+              title="Take listing photo"
+              aria-label="Take listing photo"
+            >
+              <span className="material-symbols-outlined">
+                {isCapturingPhoto ? "hourglass_top" : "photo_camera"}
+              </span>
+            </button>
+            <button
+              className="action-button outlined"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploadingPhotos}
+              title="Upload listing photos"
+              aria-label="Upload listing photos"
+            >
+              <span className="material-symbols-outlined">
+                {isUploadingPhotos ? "hourglass_top" : "upload"}
+              </span>
+            </button>
           </>
-        )}
+        ) : null}
+
+        <button
+          ref={connectButtonRef}
+          className={cn("action-button connect-toggle", { connected })}
+          onClick={connected ? disconnect : connect}
+          type="button"
+          aria-label={connected ? "Pause live session" : "Start live session"}
+          title={connected ? "Pause live session" : "Start live session"}
+        >
+          <span className="material-symbols-outlined filled">
+            {connected ? "pause" : "play_arrow"}
+          </span>
+        </button>
+
         {children}
       </nav>
 
       {captureError ? (
         <div className="control-tray__capture-error">{captureError}</div>
       ) : null}
-
-      <div className={cn("connection-container", { connected })}>
-        <div className="connection-button-container">
-          <button
-            ref={connectButtonRef}
-            className={cn("action-button connect-toggle", { connected })}
-            onClick={connected ? disconnect : connect}
-          >
-            <span className="material-symbols-outlined filled">
-              {connected ? "pause" : "play_arrow"}
-            </span>
-          </button>
-        </div>
-        <span className="text-indicator">Streaming</span>
-      </div>
-      {enableEditingSettings ? <SettingsDialog /> : ""}
     </section>
   );
 }

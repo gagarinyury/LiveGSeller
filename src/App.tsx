@@ -169,6 +169,7 @@ function App() {
   } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
 
   const bootstrapNonceRef = useRef<string>(`${Date.now()}`);
 
@@ -440,47 +441,118 @@ function App() {
   }
 
   return (
-    <div className="App">
+    <div className="App App--seller">
       <LiveAPIProvider options={apiOptions}>
-        <div className="streaming-console">
-          <SidePanel />
-          <main>
-            <div className="session-status-bar">
-              <span className="session-status-bar__badge">
-                eBay seller connected
-              </span>
-              <button
-                className="session-status-bar__button"
-                type="button"
-                onClick={disconnectEbay}
-                disabled={disconnecting}
-              >
-                {disconnecting ? "Disconnecting..." : "Disconnect eBay"}
-              </button>
-            </div>
-            <div className="main-app-area">
-              <ListingWorkspace capturedAssets={capturedAssets} />
-              <video
-                className={cn("stream", {
-                  hidden: !videoRef.current || !videoStream,
-                })}
-                ref={videoRef}
-                autoPlay
-                playsInline
-              />
-            </div>
+        <div className="seller-shell">
+          {consoleOpen ? (
+            <button
+              className="seller-shell__console-backdrop"
+              type="button"
+              aria-label="Hide console"
+              onClick={() => setConsoleOpen(false)}
+            />
+          ) : null}
+          <SidePanel open={consoleOpen} onClose={() => setConsoleOpen(false)} />
+          <main className="seller-shell__main">
+            <header className="seller-shell__header">
+              <div className="seller-shell__brand">
+                <div className="seller-shell__brand-mark">AI</div>
+                <div>
+                  <p className="seller-shell__eyebrow">Gemini Live seller agent</p>
+                  <h1>LiveGSeller</h1>
+                </div>
+              </div>
+              <div className="seller-shell__header-actions">
+                <button
+                  className="seller-shell__console-toggle"
+                  type="button"
+                  onClick={() => setConsoleOpen((current) => !current)}
+                  aria-expanded={consoleOpen}
+                  aria-controls="seller-console"
+                >
+                  <span className="material-symbols-outlined">
+                    {consoleOpen ? "dock_to_left" : "terminal"}
+                  </span>
+                  <span>Console</span>
+                </button>
+                <span className="seller-shell__chip">Gemini Live</span>
+                <span className="session-status-bar__badge">
+                  eBay seller connected
+                </span>
+                <button
+                  className="session-status-bar__button"
+                  type="button"
+                  onClick={disconnectEbay}
+                  disabled={disconnecting}
+                >
+                  {disconnecting ? "Disconnecting..." : "Disconnect eBay"}
+                </button>
+              </div>
+            </header>
 
-            <ControlTray
-              videoRef={videoRef}
-              supportsVideo={true}
-              onVideoStreamChange={setVideoStream}
-              onPhotoCaptured={(asset) =>
-                setCapturedAssets((current) => [asset, ...current])
-              }
-              enableEditingSettings={true}
-            >
-              {/* put your own buttons here */}
-            </ControlTray>
+            <div className="seller-shell__body">
+              <section className="seller-shell__content">
+                <div className="seller-shell__preview-card">
+                  <div className="seller-shell__preview-heading">
+                    <div>
+                      <h2>Camera, voice, and photo intake</h2>
+                      <p>
+                        Keep the live scan active, take photos, or upload from
+                        your device before the agent builds the draft.
+                      </p>
+                    </div>
+                    <span className="seller-shell__preview-badge">
+                      {videoStream ? "Live camera active" : "Waiting for camera"}
+                    </span>
+                  </div>
+
+                  <div className="seller-shell__preview">
+                    <div className="seller-shell__preview-corners seller-shell__preview-corners--tl" />
+                    <div className="seller-shell__preview-corners seller-shell__preview-corners--tr" />
+                    <div className="seller-shell__preview-corners seller-shell__preview-corners--bl" />
+                    <div className="seller-shell__preview-corners seller-shell__preview-corners--br" />
+                    <video
+                      className={cn("seller-shell__stream", {
+                        "seller-shell__stream--hidden": !videoRef.current || !videoStream,
+                      })}
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                    />
+                    {!videoStream ? (
+                      <div className="seller-shell__preview-placeholder">
+                        <div className="seller-shell__preview-rings" />
+                        <div className="seller-shell__preview-rings seller-shell__preview-rings--outer" />
+                        <span className="seller-shell__preview-icon">📷</span>
+                        <p>Camera ready for scan, upload, and live guidance.</p>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="seller-shell__hero-note">
+                    <strong>Voice-first listing flow.</strong> The main seller
+                    screen stays as one normalized stream with camera, draft,
+                    media, and controls in the same page flow.
+                  </div>
+                </div>
+
+                <ListingWorkspace capturedAssets={capturedAssets} />
+
+                <footer className="seller-shell__controls">
+                  <ControlTray
+                    videoRef={videoRef}
+                    supportsVideo={true}
+                    onVideoStreamChange={setVideoStream}
+                    onPhotoCaptured={(asset) =>
+                      setCapturedAssets((current) => [asset, ...current])
+                    }
+                    enableEditingSettings={true}
+                  >
+                    {/* put your own buttons here */}
+                  </ControlTray>
+                </footer>
+              </section>
+            </div>
           </main>
         </div>
       </LiveAPIProvider>

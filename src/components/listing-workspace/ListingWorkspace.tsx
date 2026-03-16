@@ -340,6 +340,16 @@ function ListingWorkspaceComponent({
   );
   const reviewVisible =
     reviewReady && currentDraft?.draftId !== dismissedReviewDraftId;
+  const missingFields = validationState?.missingFields || [];
+  const missingSpecifics = validationState?.missingAspectNames || [];
+  const validationWarnings = validationState?.warnings || [];
+  const visibleSpecifics = currentDraft?.itemSpecifics
+    ? Object.entries(currentDraft.itemSpecifics).slice(0, 6)
+    : [];
+  const draftStatusLabel = currentDraft?.status || "draft";
+  const photoCount = Array.isArray(currentDraft?.photos)
+    ? currentDraft.photos.length
+    : mediaAssets.length;
 
   const applyToolResult = useCallback((toolName: string, result: any) => {
     setLastToolName(toolName);
@@ -1137,15 +1147,6 @@ function ListingWorkspaceComponent({
 
   return (
     <section className="listing-workspace">
-      <div className="listing-workspace__hero">
-        <p className="listing-workspace__eyebrow">eBay Live Flow</p>
-        <h1>Gemini is now wired to real backend tools and review-first publishing.</h1>
-        <p className="listing-workspace__body">
-          Safe backend tools can run automatically, validation decides when a
-          draft is ready, and publish still pauses for explicit confirmation.
-        </p>
-      </div>
-
       {activePendingConfirmation ? (
         <div className="listing-workspace__confirmation" role="dialog" aria-modal="true">
           <div className="listing-workspace__confirmation-card">
@@ -1180,60 +1181,22 @@ function ListingWorkspaceComponent({
         </div>
       ) : null}
 
-      <div className="listing-workspace__grid">
+      <div className="listing-workspace__top">
         {reviewVisible && currentDraft ? (
-          <article className="listing-card listing-card--wide">
+          <article className="listing-card listing-card--review">
             <h2>Your draft is ready</h2>
-            <p className="listing-workspace__body">
+            <p className="listing-workspace__muted">
               You can publish this draft now or return to the live agent to edit it.
             </p>
-            {Array.isArray(currentDraft.photos) && currentDraft.photos.length > 0 ? (
-              <div className="listing-workspace__media-grid">
-                {currentDraft.photos.map((photoUrl) => (
-                  <article
-                    key={photoUrl}
-                    className="listing-workspace__media-item"
-                  >
-                    <img src={photoUrl} alt={currentDraft.title || "Draft photo"} />
-                  </article>
-                ))}
-              </div>
-            ) : null}
-            <ul>
-              <li>{currentDraft.title || "Untitled draft"}</li>
-              <li>Status: {currentDraft.status || "draft"}</li>
-              <li>
-                Price:{" "}
-                {currentDraft.price === null || currentDraft.price === undefined
-                  ? "unset"
-                  : currentDraft.price}
-              </li>
-              <li>Condition: {currentDraft.condition || "unset"}</li>
-              <li>Category: {currentDraft.categoryId || "unset"}</li>
-              <li>
-                Photos: {Array.isArray(currentDraft.photos) ? currentDraft.photos.length : 0}
-              </li>
-            </ul>
-            {currentDraft.itemSpecifics &&
-            Object.keys(currentDraft.itemSpecifics).length > 0 ? (
-              <>
-                <h3>Key specifics</h3>
-                <ul>
-                  {Object.entries(currentDraft.itemSpecifics)
-                    .slice(0, 8)
-                    .map(([key, value]) => (
-                      <li key={key}>
-                        {key}: {String(value)}
-                      </li>
-                    ))}
-                </ul>
-              </>
-            ) : null}
+            <div className="listing-workspace__pill-row">
+              <span className="listing-workspace__pill">Status: {draftStatusLabel}</span>
+              <span className="listing-workspace__pill">Photos: {photoCount}</span>
+              <span className="listing-workspace__pill">
+                {validationState?.valid ? "Validation passed" : "Ready for review"}
+              </span>
+            </div>
             {currentDraft.description ? (
-              <>
-                <h3>Description</h3>
-                <p>{currentDraft.description}</p>
-              </>
+              <p className="listing-workspace__muted">{currentDraft.description}</p>
             ) : null}
             <div className="listing-workspace__confirmation-actions">
               <button type="button" onClick={handleEditDraft}>
@@ -1246,70 +1209,84 @@ function ListingWorkspaceComponent({
           </article>
         ) : null}
 
-        <article className="listing-card">
-          <h2>Tool Runtime</h2>
-          <ul>
-            <li>{declarationsLoaded ? `${toolCount} Gemini tools loaded.` : "Loading tool declarations..."}</li>
-            <li>
-              {workspaceError
-                ? `Runtime error: ${workspaceError}`
-                : "Backend validation is the source of truth."}
-            </li>
-            <li>
-              {lastToolName
-                ? `Last tool: ${formatToolLabel(lastToolName)}`
-                : "Waiting for the first tool call."}
-            </li>
-          </ul>
-        </article>
-
-        <article className="listing-card">
-          <h2>Current Draft</h2>
+        <article className="listing-card listing-card--summary">
+          <p className="listing-workspace__eyebrow">Compact Draft Summary</p>
+          <h2>{currentDraft?.title || "Waiting for the first draft"}</h2>
+          <p className="listing-workspace__muted">
+            {declarationsLoaded
+              ? `${toolCount} Gemini tools loaded.`
+              : "Loading tool declarations..."}{" "}
+            {workspaceError
+              ? `Runtime error: ${workspaceError}`
+              : lastToolName
+                ? `Last tool: ${formatToolLabel(lastToolName)}.`
+                : "Backend validation stays authoritative."}
+          </p>
           {currentDraft ? (
-            <ul>
-              <li>{currentDraft.title || "Untitled draft"}</li>
-              <li>Status: {currentDraft.status || "draft"}</li>
-              <li>
-                Price:{" "}
-                {currentDraft.price === null || currentDraft.price === undefined
-                  ? "unset"
-                  : currentDraft.price}
-              </li>
-              <li>Photos: {Array.isArray(currentDraft.photos) ? currentDraft.photos.length : 0}</li>
-            </ul>
+            <>
+              <div className="listing-workspace__summary-grid">
+                <div className="listing-workspace__summary-item">
+                  <span>Status</span>
+                  <strong>{draftStatusLabel}</strong>
+                </div>
+                <div className="listing-workspace__summary-item">
+                  <span>Price</span>
+                  <strong>
+                    {currentDraft.price === null || currentDraft.price === undefined
+                      ? "unset"
+                      : currentDraft.price}
+                  </strong>
+                </div>
+                <div className="listing-workspace__summary-item">
+                  <span>Condition</span>
+                  <strong>{currentDraft.condition || "unset"}</strong>
+                </div>
+                <div className="listing-workspace__summary-item">
+                  <span>Category</span>
+                  <strong>{currentDraft.categoryId || "unset"}</strong>
+                </div>
+                <div className="listing-workspace__summary-item">
+                  <span>Photos</span>
+                  <strong>{photoCount}</strong>
+                </div>
+                <div className="listing-workspace__summary-item">
+                  <span>Validation</span>
+                  <strong>{validationState?.valid ? "ready" : "needs input"}</strong>
+                </div>
+              </div>
+
+              {visibleSpecifics.length > 0 ? (
+                <div className="listing-workspace__pill-row">
+                  {visibleSpecifics.map(([key, value]) => (
+                    <span key={key} className="listing-workspace__pill">
+                      {key}: {String(value)}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="listing-workspace__validation-box">
+                <p>
+                  Missing fields: {missingFields.length ? missingFields.join(", ") : "none"}
+                </p>
+                <p>
+                  Missing specifics:{" "}
+                  {missingSpecifics.length ? missingSpecifics.join(", ") : "none"}
+                </p>
+                {validationWarnings.length > 0 ? (
+                  <p>Warnings: {validationWarnings.join(", ")}</p>
+                ) : null}
+              </div>
+            </>
           ) : (
             <p className="listing-workspace__muted">
-              No draft has been loaded yet.
+              No draft has been loaded yet. Start speaking, upload photos, or let
+              Gemini create the first listing draft.
             </p>
           )}
         </article>
 
-        <article className="listing-card">
-          <h2>Validation</h2>
-          {validationState ? (
-            <ul>
-              <li>Valid: {validationState.valid ? "yes" : "no"}</li>
-              <li>
-                Missing fields:{" "}
-                {validationState.missingFields?.length
-                  ? validationState.missingFields.join(", ")
-                  : "none"}
-              </li>
-              <li>
-                Missing specifics:{" "}
-                {validationState.missingAspectNames?.length
-                  ? validationState.missingAspectNames.join(", ")
-                  : "none"}
-              </li>
-            </ul>
-          ) : (
-            <p className="listing-workspace__muted">
-              Validation results will appear after Gemini checks a draft.
-            </p>
-          )}
-        </article>
-
-        <article className="listing-card">
+        <article className="listing-card listing-card--media">
           <h2>Attached Media</h2>
           {mediaAssets.length > 0 ? (
             <div className="listing-workspace__media-grid">
@@ -1365,45 +1342,98 @@ function ListingWorkspaceComponent({
             </div>
           ) : (
             <p className="listing-workspace__muted">
-              Use the camera button below to capture listing photos.
+              Use the camera button below to capture listing photos, or upload them
+              from your device.
             </p>
           )}
           {mediaActionError ? (
             <p className="listing-workspace__media-error">{mediaActionError}</p>
           ) : null}
         </article>
+      </div>
 
-        <article className="listing-card listing-card--wide">
-          <h2>Seller Listings</h2>
-          {sellerListings.length > 0 ? (
-            <ul>
-              {sellerListings.slice(0, 6).map((listing) => (
-                <li key={listing.offerId}>
-                  {listing.title} · {listing.status || "unknown"} ·{" "}
-                  {listing.price || "no price"} {listing.currency || ""}
+      <div className="listing-workspace__advanced">
+        <details className="listing-card listing-card--advanced">
+          <summary>Advanced diagnostics</summary>
+          <div className="listing-workspace__advanced-content">
+            <article className="listing-card listing-card--nested">
+              <h2>Tool Runtime</h2>
+              <ul>
+                <li>
+                  {declarationsLoaded
+                    ? `${toolCount} Gemini tools loaded.`
+                    : "Loading tool declarations..."}
                 </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="listing-workspace__muted">
-              Seller listings will appear once the backend refreshes them.
-            </p>
-          )}
-        </article>
+                <li>
+                  {workspaceError
+                    ? `Runtime error: ${workspaceError}`
+                    : "Backend validation is the source of truth."}
+                </li>
+                <li>
+                  {lastToolName
+                    ? `Last tool: ${formatToolLabel(lastToolName)}`
+                    : "Waiting for the first tool call."}
+                </li>
+              </ul>
+            </article>
 
-        <article className="listing-card listing-card--wide">
-          <h2>Latest Tool Payload</h2>
-          <pre>{JSON.stringify(lastToolResult || listingDetails || {}, null, 2)}</pre>
-        </article>
+            <article className="listing-card listing-card--nested">
+              <h2>Validation</h2>
+              {validationState ? (
+                <ul>
+                  <li>Valid: {validationState.valid ? "yes" : "no"}</li>
+                  <li>
+                    Missing fields: {missingFields.length ? missingFields.join(", ") : "none"}
+                  </li>
+                  <li>
+                    Missing specifics:{" "}
+                    {missingSpecifics.length ? missingSpecifics.join(", ") : "none"}
+                  </li>
+                </ul>
+              ) : (
+                <p className="listing-workspace__muted">
+                  Validation results will appear after Gemini checks a draft.
+                </p>
+              )}
+            </article>
 
-        <ToolTrace
-          traceId={agent.traceId}
-          traceEvents={agent.traceEvents}
-          plannerSummary={agent.plannerSummary}
-          plannerOutput={agent.plannerOutput}
-          traceError={agent.traceError}
-          plannerError={agent.plannerError}
-        />
+            <ToolTrace
+              traceId={agent.traceId}
+              traceEvents={agent.traceEvents}
+              plannerSummary={agent.plannerSummary}
+              plannerOutput={agent.plannerOutput}
+              traceError={agent.traceError}
+              plannerError={agent.plannerError}
+            />
+          </div>
+        </details>
+
+        <details className="listing-card listing-card--advanced">
+          <summary>Seller listings</summary>
+          <div className="listing-workspace__advanced-content">
+            {sellerListings.length > 0 ? (
+              <ul>
+                {sellerListings.slice(0, 6).map((listing) => (
+                  <li key={listing.offerId}>
+                    {listing.title} · {listing.status || "unknown"} ·{" "}
+                    {listing.price || "no price"} {listing.currency || ""}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="listing-workspace__muted">
+                Seller listings will appear once the backend refreshes them.
+              </p>
+            )}
+          </div>
+        </details>
+
+        <details className="listing-card listing-card--advanced">
+          <summary>Latest tool payload</summary>
+          <div className="listing-workspace__advanced-content">
+            <pre>{JSON.stringify(lastToolResult || listingDetails || {}, null, 2)}</pre>
+          </div>
+        </details>
       </div>
     </section>
   );

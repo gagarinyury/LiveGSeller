@@ -1,6 +1,16 @@
 # UI Surfaces Map
 
-This file is the quick map for changing copy, layout, or styling later.
+This is the fast map for changing copy, layout, or styling in LiveGSeller.
+
+## Product Journey
+
+The public product flow is:
+
+1. Auth gate
+2. Seller onboarding
+3. Connected live seller workspace
+
+That order is enforced in the app shell and should stay intact.
 
 ## Frontend Screens
 
@@ -9,8 +19,8 @@ This file is the quick map for changing copy, layout, or styling later.
 Purpose:
 
 - First screen for a clean browser session
-- Marketing / branded entry point before eBay OAuth
-- Shows `Connect eBay`
+- Brand and trust entry point before eBay OAuth
+- Explains the camera, photo, and confirmation-led workflow
 
 Files:
 
@@ -20,18 +30,37 @@ Files:
 
 What lives here:
 
-- Hero headline and supporting copy
-- CTA buttons
-- Trust/privacy text
-- Marketing cards under the hero
-- Auth error message rendering
+- Brand name and pitch
+- Connect CTA
+- Privacy link
+- Trust text and auth error rendering
+- Short explainer cards
 
-### 2. Live App Shell
+### 2. Seller Onboarding
 
 Purpose:
 
-- Main authenticated app shell after eBay OAuth + Gemini session bootstrap
-- Wraps side panel, workspace, video area, and control tray
+- Collect seller defaults and readiness before the live workspace opens
+
+Files:
+
+- `src/components/onboarding-screen/OnboardingScreen.tsx`
+- `src/components/onboarding-screen/onboarding-screen.scss`
+- `src/App.tsx`
+
+What lives here:
+
+- Marketplace and seller defaults
+- Shipping and returns setup
+- Readiness and onboarding errors
+- Save / disconnect actions
+
+### 3. Connected Seller Shell
+
+Purpose:
+
+- Main authenticated live app
+- Wraps Gemini Live, preview, workspace, controls, and debug console access
 
 Files:
 
@@ -40,17 +69,62 @@ Files:
 
 What lives here:
 
-- Auth/bootstrap flow
-- Session badge and `Disconnect eBay` button
-- Main authenticated layout
-- Shared spacing around the live console
+- Header and seller session badges
+- Console toggle
+- Single-flow content shell
+- Connected-page spacing and visual rhythm
 
-### 3. Listing Workspace
+### 4. Camera / Preview Surface
 
 Purpose:
 
-- Main content area inside the live app
-- Current placeholder for the future listing draft/product workflow
+- Seller’s visual intake area for the current listing session
+
+Files:
+
+- `src/App.tsx`
+- `src/App.scss`
+
+What lives here:
+
+- Camera preview block
+- Live intake copy
+- Camera-ready and session status labels
+
+### 5. Control Tray
+
+Purpose:
+
+- Main interaction controls for mic, camera, screen, upload, and connect/play
+
+Files:
+
+- `src/components/control-tray/ControlTray.tsx`
+- `src/components/control-tray/control-tray.scss`
+
+What lives here:
+
+- Microphone
+- Settings
+- Screen share
+- Video toggle
+- Camera switch
+- Take photo
+- Upload photo
+- Connect / play
+
+Layout truth:
+
+- The controls are part of the same page flow as the workspace
+- They are not a separate product surface
+- They should stay usable on phone widths first
+
+### 6. Listing Workspace
+
+Purpose:
+
+- Main operational listing surface
+- This is the seller-state UI, not just a decorative side panel
 
 Files:
 
@@ -59,16 +133,28 @@ Files:
 
 What lives here:
 
-- Workspace hero
-- Objective cards
-- Tool roadmap list
-- Draft JSON preview block
+- Review-ready state
+- Compact draft summary
+- Attached media
+- Validation and missing fields
+- Advanced diagnostics and tool payload sections
 
-### 4. Side Panel / Logs
+Default hierarchy:
+
+- Visible by default:
+  - review summary
+  - draft summary
+  - attached media
+- Collapsed by default:
+  - diagnostics
+  - seller listings
+  - latest tool payload
+
+### 7. Side Panel / Debug Console
 
 Purpose:
 
-- Session logs, conversation logs, tool logs, settings entry points
+- Optional debugging surface, not part of the default product layout
 
 Files:
 
@@ -79,32 +165,22 @@ Files:
 
 What lives here:
 
-- Conversation / Tool Use / All filters
-- Log rendering
-- Side navigation visual style
+- Conversation and tool logs
+- Filters
+- Manual text input
+- Debug inspection of the live session
 
-### 5. Control Tray
+Behavior truth:
 
-Purpose:
+- Hidden by default
+- Opened explicitly by the header toggle
+- Overlay-only, never a permanent layout column
 
-- Streaming controls, mic/camera/screen controls, connection toggle
-
-Files:
-
-- `src/components/control-tray/ControlTray.tsx`
-- `src/components/control-tray/control-tray.scss`
-
-What lives here:
-
-- Start/stop streaming controls
-- Device/media buttons
-- Streaming state UI
-
-### 6. Settings Dialog
+### 8. Settings Dialog
 
 Purpose:
 
-- Response modality, voice, system instruction, function/tool config inputs
+- Advanced live-model and response controls
 
 Files:
 
@@ -115,103 +191,31 @@ Files:
 
 What lives here:
 
-- Text/audio response mode controls
-- Voice configuration
-- Prompt/system instruction editing
+- Response modality
+- Voice settings
+- System instruction and tool declaration editing
 
-## Backend HTML Pages
+## Backend-rendered HTML Pages
 
-These are plain backend-rendered pages, not React screens.
-
-### 1. Backend Home
-
-Purpose:
-
-- Utility/status landing page for the backend service
+These are backend views, not React screens.
 
 File:
 
 - `server/views.js`
 
-Function:
+Functions:
 
 - `renderHome`
-
-### 2. Privacy Policy
-
-Purpose:
-
-- Policy page linked from auth gate and backend
-
-File:
-
-- `server/views.js`
-
-Function:
-
 - `renderPrivacy`
-
-### 3. Terms of Service
-
-Purpose:
-
-- Terms page linked from backend / future product surfaces
-
-File:
-
-- `server/views.js`
-
-Function:
-
 - `renderTerms`
-
-### 4. OAuth Result / Error Page
-
-Purpose:
-
-- Backend-rendered fallback/success/error page for OAuth callback outcomes
-
-File:
-
-- `server/views.js`
-
-Function:
-
 - `renderAuthResult`
 
-## Backend Auth / Session Surfaces
+## Design Guidance
 
-These are not visual pages, but they define user-facing auth behavior.
+When changing the UI, preserve these truths:
 
-Files:
-
-- `server/index.js`
-- `server/lib/session.js`
-- `server/lib/token-vault.js`
-- `server/config.js`
-
-What changes here:
-
-- Cookie/session policy
-- OAuth start/callback flow
-- Session-bound Gemini access
-- Disconnect behavior
-
-## Design Notes
-
-If you want to redesign quickly later, the usual order is:
-
-1. `AuthGate.tsx` + `auth-gate.scss`
-2. `App.tsx` + `App.scss`
-3. `ListingWorkspace.tsx` + `listing-workspace.scss`
-4. `server/views.js` for backend policy/utility pages
-
-Current branded user-facing screens:
-
-- Auth gate
-- Live app shell with session bar
-- Listing workspace
-- Backend home
-- Privacy
-- Terms
-- OAuth result page
+- The product is phone-first, even on desktop
+- The connected screen should feel like one listing flow, not two competing towers
+- The control tray belongs to the listing flow
+- Debug surfaces stay secondary
+- Confirmation-led actions must remain visually distinct and trustworthy

@@ -1,26 +1,35 @@
-# Documentation Index
+# LiveGSeller Documentation
 
-Use this folder as the source of truth for product status, deployment, and operational notes.
+This folder is the repository source of truth for product behavior, deployment, runtime architecture, and proof status.
 
-## Core
+## Start Here
 
-- [Deployment And Operations](/Users/yurygagarin/code/EbayGemini/docs/DEPLOYMENT.md)
-- [Live eBay Plan](/Users/yurygagarin/code/EbayGemini/docs/LIVE_EBAY_PLAN.md)
-- [Test Matrix](/Users/yurygagarin/code/EbayGemini/docs/TEST_MATRIX.md)
+- [README](../README.md)
+- [Test Matrix](TEST_MATRIX.md)
+- [Deployment and Operations](DEPLOYMENT.md)
 
-## Product / UI
+## Product
 
-- [UI Surfaces](/Users/yurygagarin/code/EbayGemini/docs/UI_SURFACES.md)
+- [UI Surfaces](UI_SURFACES.md)
+- [Live eBay Plan](LIVE_EBAY_PLAN.md)
 
-## Agent / Runtime
+## Runtime and Agent Behavior
 
-- [Gemini Agent Architecture](/Users/yurygagarin/code/EbayGemini/docs/GEMINI_AGENT_ARCHITECTURE.md)
-- [Agent Orchestration Plan](/Users/yurygagarin/code/EbayGemini/docs/AGENT_ORCHESTRATION_PLAN.md)
+- [Gemini Agent Architecture](GEMINI_AGENT_ARCHITECTURE.md)
+- [Agent Orchestration Plan](AGENT_ORCHESTRATION_PLAN.md)
 
 ## Operational Truths
 
-- production runs on `live-agent-backend`
-- the backend serves both the React app and backend routes from one origin
-- `live-agent-web` is retired and should stay deleted
-- old backend revisions may remain visible in Cloud Run history; that is normal and does not mean multiple active services exist
-- unresolved auth future-work is now account-specific onboarding/readiness after successful OAuth, not the old mobile cross-origin cookie loss
+- Production runs on the Cloud Run service `live-agent-backend`
+- The backend serves the React app and backend routes from one origin
+- Gemini Live is exposed to the model through a 5-tool public contract
+- Destructive actions stay confirmation-gated
+- The live CLI harness is the canonical non-browser acceptance gate
+
+## Recommended Reading Order
+
+1. [README](../README.md)
+2. [UI Surfaces](UI_SURFACES.md)
+3. [Test Matrix](TEST_MATRIX.md)
+4. [Gemini Agent Architecture](GEMINI_AGENT_ARCHITECTURE.md)
+5. [Deployment and Operations](DEPLOYMENT.md)

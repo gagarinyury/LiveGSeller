@@ -10,12 +10,13 @@ export default function AuthGate({ authError, connectUrl }: AuthGateProps) {
   return (
     <main className="auth-gate">
       <section className="auth-gate__hero">
-        <p className="auth-gate__eyebrow">AI eBay Seller</p>
+        <p className="auth-gate__eyebrow">LiveGSeller</p>
         <span className="auth-gate__kicker">Phone-ready listing workflow</span>
         <h1>Connect eBay and start listing from your camera.</h1>
         <p className="auth-gate__body">
           Use live camera, voice, and backend tools to build drafts, attach
-          photos, and confirm publish actions safely.
+          photos, upload images from your device, and confirm publish actions
+          safely.
         </p>
         <div className="auth-gate__actions">
           <a className="auth-gate__primary" href={connectUrl}>

@@ -1,0 +1,49 @@
+<svg width="1400" height="520" viewBox="0 0 1400 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="140" y1="40" x2="1260" y2="480" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E7EEFF"/>
+      <stop offset="0.46" stop-color="#F6F8FD"/>
+      <stop offset="1" stop-color="#DDE4F2"/>
+    </linearGradient>
+    <linearGradient id="chip" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#3665F3"/>
+      <stop offset="0.58" stop-color="#7B61FF"/>
+      <stop offset="1" stop-color="#00B4D8"/>
+    </linearGradient>
+    <linearGradient id="card" x1="260" y1="110" x2="1160" y2="410" gradientUnits="userSpaceOnUse">
+      <stop stop-color="white" stop-opacity="0.94"/>
+      <stop offset="1" stop-color="white" stop-opacity="0.74"/>
+    </linearGradient>
+    <filter id="shadow" x="150" y="55" width="1100" height="380" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="18"/>
+      <feGaussianBlur stdDeviation="26"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.192157 0 0 0 0 0.243137 0 0 0 0 0.341176 0 0 0 0.16 0"/>
+      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_2"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_1_2" result="shape"/>
+    </filter>
+  </defs>
+  <rect width="1400" height="520" rx="40" fill="url(#bg)"/>
+  <circle cx="141" cy="88" r="120" fill="#3665F3" fill-opacity="0.08"/>
+  <circle cx="1232" cy="440" r="148" fill="#00B4D8" fill-opacity="0.07"/>
+  <g filter="url(#shadow)">
+    <rect x="202" y="92" width="996" height="288" rx="34" fill="url(#card)"/>
+    <rect x="236" y="126" width="54" height="54" rx="18" fill="url(#chip)"/>
+    <text x="263" y="160" text-anchor="middle" fill="white" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700">AI</text>
+    <text x="320" y="138" fill="#64748B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" letter-spacing="2">GEMINI LIVE SELLER AGENT</text>
+    <text x="320" y="188" fill="#172033" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="46" font-weight="700">LiveGSeller</text>
+    <text x="320" y="236" fill="#4E5D79" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="24">
+      Turn your camera, voice, and photos into ready-to-publish eBay listings.
+    </text>
+    <rect x="320" y="272" width="190" height="46" rx="23" fill="#F1EDFF" stroke="#D8C8FF"/>
+    <text x="415" y="300" text-anchor="middle" fill="#6A47D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700">Gemini Live</text>
+    <rect x="526" y="272" width="214" height="46" rx="23" fill="#E9F8EE" stroke="#BFE5CE"/>
+    <text x="633" y="300" text-anchor="middle" fill="#12814B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="17" font-weight="700">eBay seller connected</text>
+    <rect x="812" y="126" width="338" height="214" rx="28" fill="#F8FAFF" stroke="#E1E8F5"/>
+    <text x="848" y="162" fill="#5D7AB0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="1.6">COMPACT DRAFT SUMMARY</text>
+    <text x="848" y="208" fill="#172033" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="28" font-weight="700">Review, publish, revise, end.</text>
+    <text x="848" y="246" fill="#5A6884" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">Backend validation stays authoritative.</text>
+    <text x="848" y="276" fill="#5A6884" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">Photo upload and live listing flow run in one workspace.</text>
+  </g>
+</svg>

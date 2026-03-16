@@ -9,11 +9,7 @@
 }
 
 .settings-dialog {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 70px;
+  display: contents;
 
   .connected-indicator {
     font-style: italic;
@@ -63,18 +59,19 @@
 
   .dialog {
     font-family: "Space mono";
-    background: var(--Neutral-5);
-    border-radius: 18px;
-    color: var(--Neutral-80);
-    border: 0;
+    background: rgba(255, 255, 255, 0.98);
+    border-radius: 24px;
+    color: #162032;
+    border: 1px solid rgba(17, 24, 39, 0.08);
     padding: 0;
     margin: 0;
     position: fixed;
-    top: -400px;
-    right: 0;
-    width: 696px;
-    height: 593px;
-    transform: translate(-25%, -50%);
+    top: 50%;
+    left: 50%;
+    width: min(696px, calc(100vw - 2rem));
+    max-height: min(593px, calc(100vh - 2rem));
+    transform: translate(-50%, -50%);
+    box-shadow: 0 24px 80px rgba(59, 68, 92, 0.18);
   }
 
   .dialog-container {
@@ -97,8 +94,8 @@
 
   textarea.system {
     border-radius: 12px;
-    background-color: var(--Neutral-15);
-    color: var(--Neutral-80);
+    background-color: rgba(244, 247, 252, 1);
+    color: #21304b;
     margin-top: 8px;
     font-family:
       Google Sans,
@@ -110,7 +107,7 @@
     min-height: 150px;
     height: 150px;
     padding: 8px;
-    border: 0;
+    border: 1px solid rgba(17, 24, 39, 0.08);
     resize: vertical;
     box-sizing: border-box;
   }
@@ -132,10 +129,10 @@
     font-family: "Space mono";
     font-size: 12px;
     font-weight: bold;
-    color: var(--Blue-400);
+    color: #3665f3;
     font-weight: bold;
     border-radius: 8px;
-    border: 1px solid var(--Neutral-20, #2a2f31);
+    border: 1px solid rgba(17, 24, 39, 0.08);
     padding: 10px;
   }
 
@@ -149,7 +146,7 @@
 
   .fd-row {
     display: contents;
-    color: var(--Neutral-70);
+    color: #56647f;
     /* Make data-row participate in the grid layout of data-rows, without being an additional grid row */
     align-items: center;
     /* Vertically center the content of the row */
@@ -168,7 +165,7 @@
 
     &:hover,
     &:focus {
-      background: var(--Neutral-20);
+      background: rgba(54, 101, 243, 0.08);
       outline: none;
     }
   }

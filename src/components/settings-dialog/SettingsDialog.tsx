@@ -15,7 +15,19 @@ type FunctionDeclarationsTool = Tool & {
   functionDeclarations: FunctionDeclaration[];
 };
 
-export default function SettingsDialog() {
+type SettingsDialogProps = {
+  triggerLabel?: string;
+  triggerIcon?: string;
+  triggerClassName?: string;
+  triggerAriaLabel?: string;
+};
+
+export default function SettingsDialog({
+  triggerLabel = "settings",
+  triggerIcon = "settings",
+  triggerClassName = "action-button material-symbols-outlined",
+  triggerAriaLabel = "Open settings",
+}: SettingsDialogProps) {
   const [open, setOpen] = useState(false);
   const { config, setConfig, connected } = useLiveAPIContext();
   const functionDeclarations: FunctionDeclaration[] = useMemo(() => {
@@ -94,10 +106,12 @@ export default function SettingsDialog() {
   return (
     <div className="settings-dialog">
       <button
-        className="action-button material-symbols-outlined"
+        className={triggerClassName}
+        aria-label={triggerAriaLabel}
+        title={triggerLabel}
         onClick={() => setOpen(!open)}
       >
-        settings
+        <span className="material-symbols-outlined">{triggerIcon}</span>
       </button>
       <dialog className="dialog" style={{ display: open ? "block" : "none" }}>
         <div className={`dialog-container ${connected ? "disabled" : ""}`}>

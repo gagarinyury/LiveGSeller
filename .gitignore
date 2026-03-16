@@ -11,6 +11,8 @@ node_modules/
 
 # production
 /build
+/cloudrun/backend/build
+/cloudrun/backend/build/
 
 # misc
 .DS_Store

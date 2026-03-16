@@ -9,10 +9,10 @@
   box-sizing: border-box;
   overflow-x: clip;
   background:
-    radial-gradient(circle at top left, rgba(31, 148, 255, 0.16), transparent 28%),
-    radial-gradient(circle at bottom right, rgba(13, 156, 83, 0.1), transparent 22%),
-    linear-gradient(180deg, #121719, #0b0f11 70%);
-  color: var(--Neutral-90);
+    radial-gradient(circle at top left, rgba(54, 101, 243, 0.14), transparent 28%),
+    radial-gradient(circle at bottom right, rgba(0, 180, 216, 0.08), transparent 22%),
+    linear-gradient(180deg, #eef2f7 0%, #e5ebf4 52%, #d8dde7 100%);
+  color: #162032;
 }
 
 .auth-gate,
@@ -23,23 +23,25 @@
 
 .auth-gate__hero,
 .auth-gate__card {
-  border: 1px solid var(--Neutral-30);
+  border: 1px solid rgba(17, 24, 39, 0.08);
   border-radius: 28px;
-  background: linear-gradient(180deg, rgba(28, 31, 33, 0.96), rgba(18, 21, 22, 0.96));
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.24);
+  background:
+    radial-gradient(circle at top right, rgba(54, 101, 243, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(247, 250, 255, 0.95));
+  box-shadow: 0 24px 60px rgba(59, 68, 92, 0.12);
 }
 
 .auth-gate__hero {
-  width: min(960px, 100%);
+  width: min(1240px, 100%);
   margin: 0 auto;
-  padding: 2rem;
+  padding: 1.85rem;
   display: grid;
   gap: 0.95rem;
 }
 
 .auth-gate__eyebrow {
   margin: 0;
-  color: var(--Blue-400);
+  color: #5874a7;
   font-size: 0.85rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -49,17 +51,18 @@
   display: inline-flex;
   width: fit-content;
   padding: 0.35rem 0.65rem;
-  border: 1px solid rgba(121, 208, 255, 0.24);
+  border: 1px solid #d9ceff;
   border-radius: 999px;
-  background: rgba(16, 29, 37, 0.8);
-  color: var(--Neutral-90);
+  background: #f2edff;
+  color: #5b3ec8;
   font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .auth-gate__hero h1 {
   margin: 0;
   max-width: 12ch;
-  color: white;
+  color: #111827;
   font-size: clamp(2rem, 5vw, 4.2rem);
   line-height: 0.95;
 }
@@ -69,7 +72,7 @@
 .auth-gate__trust {
   margin: 0;
   max-width: 65ch;
-  color: var(--Neutral-80);
+  color: #56647f;
   line-height: 1.6;
 }
 
@@ -96,15 +99,16 @@
 }
 
 .auth-gate__primary {
-  background: linear-gradient(135deg, var(--Blue-500), #79d0ff);
-  color: #051018;
+  background: linear-gradient(135deg, #3665f3, #78b8ff);
+  color: white;
   font-weight: 700;
+  box-shadow: 0 14px 28px rgba(54, 101, 243, 0.22);
 }
 
 .auth-gate__secondary {
-  border: 1px solid var(--Neutral-30);
-  color: var(--Neutral-90);
-  background: rgba(24, 26, 27, 0.7);
+  border: 1px solid rgba(17, 24, 39, 0.1);
+  color: #111827;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .auth-gate__primary:hover,
@@ -114,7 +118,7 @@
 
 .auth-gate__error {
   margin: 0;
-  color: var(--Red-400);
+  color: #c2410c;
 }
 
 .auth-gate__bullets {
@@ -129,7 +133,7 @@
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  color: var(--Neutral-90);
+  color: #182033;
   font-size: 0.96rem;
 }
 
@@ -138,12 +142,12 @@
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--Blue-400), #79d0ff);
-  box-shadow: 0 0 0 4px rgba(31, 148, 255, 0.12);
+  background: linear-gradient(135deg, #3665f3, #78b8ff);
+  box-shadow: 0 0 0 4px rgba(54, 101, 243, 0.1);
 }
 
 .auth-gate__grid {
-  width: min(960px, 100%);
+  width: min(1240px, 100%);
   margin: 0 auto;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -158,14 +162,14 @@
 
 .auth-gate__card h2 {
   margin: 0;
-  color: white;
+  color: #111827;
   font-size: 1rem;
 }
 
 .auth-gate__card--accent {
   background:
-    radial-gradient(circle at top right, rgba(13, 156, 83, 0.18), transparent 35%),
-    linear-gradient(180deg, rgba(28, 31, 33, 0.96), rgba(18, 21, 22, 0.96));
+    radial-gradient(circle at top right, rgba(0, 180, 216, 0.12), transparent 35%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(242, 247, 255, 0.96));
 }
 
 @media (max-width: 900px) {

@@ -17,7 +17,6 @@
 import "./react-select.scss";
 import cn from "classnames";
 import { useEffect, useRef, useState } from "react";
-import { RiSidebarFoldLine, RiSidebarUnfoldLine } from "react-icons/ri";
 import Select from "react-select";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { useLoggerStore } from "../../lib/store-logger";
@@ -30,9 +29,16 @@ const filterOptions = [
   { value: "none", label: "All" },
 ];
 
-export default function SidePanel() {
+type SidePanelProps = {
+  open?: boolean;
+  onClose?: () => void;
+};
+
+export default function SidePanel({
+  open = false,
+  onClose = () => {},
+}: SidePanelProps) {
   const { connected, client } = useLiveAPIContext();
-  const [open, setOpen] = useState(true);
   const loggerRef = useRef<HTMLDivElement>(null);
   const loggerLastHeightRef = useRef<number>(-1);
   const { log, logs } = useLoggerStore();
@@ -74,18 +80,22 @@ export default function SidePanel() {
   };
 
   return (
-    <div className={`side-panel ${open ? "open" : ""}`}>
+    <div
+      id="seller-console"
+      className={cn("side-panel", { open })}
+      aria-hidden={!open}
+    >
       <header className="top">
         <h2>Console</h2>
-        {open ? (
-          <button className="opener" onClick={() => setOpen(false)}>
-            <RiSidebarFoldLine color="#b4b8bb" />
-          </button>
-        ) : (
-          <button className="opener" onClick={() => setOpen(true)}>
-            <RiSidebarUnfoldLine color="#b4b8bb" />
-          </button>
-        )}
+        <button
+          className="opener"
+          type="button"
+          onClick={onClose}
+          aria-label="Hide console"
+          title="Hide console"
+        >
+          <span className="material-symbols-outlined">close</span>
+        </button>
       </header>
       <section className="indicators">
         <Select
