@@ -48,6 +48,7 @@ function createGeminiToolsRouter({
   router.post("/execute", async (req, res) => {
     try {
       const context = await getToolContext(req, res);
+      req.__toolContext = context;
       const body = req.body || {};
       if (typeof body.toolName !== "string" || body.toolName.trim().length === 0) {
         throw new AppError({
@@ -61,6 +62,8 @@ function createGeminiToolsRouter({
         {
           toolName: body.toolName,
           args: body.args || {},
+          functionCallId:
+            typeof body.functionCallId === "string" ? body.functionCallId : null,
           confirmationToken:
             typeof body.confirmationToken === "string"
               ? body.confirmationToken
@@ -72,9 +75,34 @@ function createGeminiToolsRouter({
       res.json({
         ok: true,
         toolName: body.toolName,
-        result,
+        traceId: result.traceId,
+        result: result.result,
       });
     } catch (error) {
+      const context = req.__toolContext || null;
+      if (context?.sessionId && context?.sellerKey) {
+        await geminiToolRuntime.auditLogger.record({
+          traceId:
+            typeof req.body?.traceId === "string"
+              ? req.body.traceId
+              : geminiToolRuntime.auditLogger.createTraceId(),
+          sessionId: context.sessionId,
+          sellerKey: context.sellerKey,
+          functionCallId:
+            typeof req.body?.functionCallId === "string"
+              ? req.body.functionCallId
+              : null,
+          toolName:
+            typeof req.body?.toolName === "string" ? req.body.toolName : null,
+          eventType: "route_failed",
+          status: "failed",
+          source: "backend_route",
+          error,
+          payload: {
+            route: "POST /api/gemini/tools/execute",
+          },
+        });
+      }
       if (error instanceof ZodError) {
         const response = toErrorResponse(
           new AppError({

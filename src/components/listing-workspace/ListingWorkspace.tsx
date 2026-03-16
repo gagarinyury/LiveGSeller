@@ -10,6 +10,8 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveAPIContext } from "../../contexts/LiveAPIContext";
 import { BACKEND_URL } from "../../lib/app-config";
+import ToolTrace from "../tool-trace/ToolTrace";
+import { useAgentOrchestrator } from "../../hooks/use-agent-orchestrator";
 import "./listing-workspace.scss";
 import { UploadedMediaAsset } from "../../App";
 
@@ -23,6 +25,7 @@ type GeminiToolsPayload = {
 type GeminiToolExecutionSuccess = {
   ok: true;
   toolName: string;
+  traceId?: string;
   result: any;
 };
 
@@ -30,6 +33,7 @@ type GeminiToolExecutionError = {
   ok: false;
   code: string;
   message: string;
+  traceId?: string;
   details?: any;
 };
 
@@ -72,13 +76,14 @@ type ListingItem = {
 };
 
 type ToolResponseOutcome =
-  | { kind: "success"; result: any }
+  | { kind: "success"; traceId?: string | null; result: any }
   | {
       kind: "confirmation_required";
+      traceId?: string | null;
       confirmationToken: string;
       summary: PendingConfirmation["summary"];
     }
-  | { kind: "error"; error: GeminiToolExecutionError };
+  | { kind: "error"; traceId?: string | null; error: GeminiToolExecutionError };
 
 const SYSTEM_INSTRUCTION = `You are a live eBay listing assistant. Backend tools are connected. Use them to create and manage drafts, media, validation, pricing, and listings. Backend validation is authoritative. For publish_listing, revise_listing, end_listing, and delete_unpublished_offer, explain the action and wait for explicit on-screen confirmation before assuming the action completed. Ask concise follow-up questions one at a time.`;
 
@@ -171,6 +176,12 @@ function ListingWorkspaceComponent({
   const handledCapturedAssetIdsRef = useRef<Set<string>>(new Set());
 
   const activePendingConfirmation = pendingConfirmations[0] || null;
+  const agent = useAgentOrchestrator({
+    client,
+    currentDraftId: currentDraft?.draftId || null,
+    latestToolName: lastToolName,
+    latestToolResult: lastToolResult,
+  });
   const toolCount = useMemo(() => {
     const declarations = toolDeclarations
       .filter((tool) => Array.isArray((tool as any).functionDeclarations))
@@ -263,7 +274,8 @@ function ListingWorkspaceComponent({
     async (
       toolName: string,
       args: Record<string, unknown>,
-      confirmationToken?: string
+      confirmationToken?: string,
+      functionCallId?: string
     ): Promise<ToolResponseOutcome> => {
       try {
         const response = await fetch(`${BACKEND_URL}/api/gemini/tools/execute`, {
@@ -275,6 +287,7 @@ function ListingWorkspaceComponent({
           body: JSON.stringify({
             toolName,
             args,
+            ...(functionCallId ? { functionCallId } : {}),
             ...(confirmationToken ? { confirmationToken } : {}),
           }),
         });
@@ -284,6 +297,7 @@ function ListingWorkspaceComponent({
         if (response.ok && payload.ok) {
           return {
             kind: "success",
+            traceId: payload.traceId || null,
             result: payload.result,
           };
         }
@@ -297,6 +311,7 @@ function ListingWorkspaceComponent({
         ) {
           return {
             kind: "confirmation_required",
+            traceId: errorPayload.details?.traceId || null,
             confirmationToken: errorPayload.details.confirmationToken,
             summary: errorPayload.details.confirmationSummary || null,
           };
@@ -304,6 +319,7 @@ function ListingWorkspaceComponent({
 
         return {
           kind: "error",
+          traceId: errorPayload.details?.traceId || null,
           error: {
             ok: false,
             code: errorPayload.code || "GEMINI_TOOL_EXECUTION_FAILED",
@@ -314,6 +330,7 @@ function ListingWorkspaceComponent({
       } catch (error) {
         return {
           kind: "error",
+          traceId: null,
           error: {
             ok: false,
             code: "NETWORK_ERROR",
@@ -329,15 +346,22 @@ function ListingWorkspaceComponent({
     async (
       toolName: string,
       args: Record<string, unknown>,
-      confirmationToken?: string
+      confirmationToken?: string,
+      functionCallId?: string
     ) => {
-      const outcome = await executeToolViaBackend(toolName, args, confirmationToken);
+      const outcome = await executeToolViaBackend(
+        toolName,
+        args,
+        confirmationToken,
+        functionCallId
+      );
       if (outcome.kind === "success") {
         applyToolResult(toolName, outcome.result);
+        void agent.observeTrace(outcome.traceId);
       }
       return outcome;
     },
-    [applyToolResult, executeToolViaBackend]
+    [agent, applyToolResult, executeToolViaBackend]
   );
 
   const resolveFunctionCall = useCallback(
@@ -350,11 +374,13 @@ function ListingWorkspaceComponent({
       const outcome = await executeToolViaBackend(
         toolName,
         args as Record<string, unknown>,
-        confirmationToken
+        confirmationToken,
+        functionCall.id
       );
 
       if (outcome.kind === "success") {
         applyToolResult(toolName, outcome.result);
+        void agent.observeTrace(outcome.traceId);
         client.sendToolResponse(
           buildFunctionResponse(functionCall, {
             output: outcome.result,
@@ -364,6 +390,7 @@ function ListingWorkspaceComponent({
       }
 
       if (outcome.kind === "confirmation_required") {
+        void agent.observeTrace(outcome.traceId);
         setPendingConfirmations((previous) => [
           ...previous,
           {
@@ -382,8 +409,9 @@ function ListingWorkspaceComponent({
           error: outcome.error,
         })
       );
+      void agent.observeTrace(outcome.traceId);
     },
-    [applyToolResult, client, executeToolViaBackend]
+    [agent, applyToolResult, client, executeToolViaBackend]
   );
 
   useEffect(() => {
@@ -559,6 +587,26 @@ function ListingWorkspaceComponent({
       return;
     }
 
+    void agent.recordLiveEvent({
+      eventType: "tool_confirmation_rejected",
+      traceId: agent.traceId,
+      draftId: currentDraft?.draftId || null,
+      functionCallId: activePendingConfirmation.functionCallId,
+      toolName: activePendingConfirmation.toolName,
+      payload: {
+        args: activePendingConfirmation.args,
+      },
+    });
+    void agent.recordLiveEvent({
+      eventType: "tool_cancelled",
+      traceId: agent.traceId,
+      draftId: currentDraft?.draftId || null,
+      functionCallId: activePendingConfirmation.functionCallId,
+      toolName: activePendingConfirmation.toolName,
+      payload: {
+        args: activePendingConfirmation.args,
+      },
+    });
     client.sendToolResponse(
       buildFunctionResponse(
         {
@@ -576,7 +624,7 @@ function ListingWorkspaceComponent({
       )
     );
     setPendingConfirmations((previous) => previous.slice(1));
-  }, [activePendingConfirmation, client]);
+  }, [activePendingConfirmation, agent, client, currentDraft?.draftId]);
 
   const handleDetachAsset = useCallback(
     async (assetId: string) => {
@@ -800,6 +848,15 @@ function ListingWorkspaceComponent({
           <h2>Latest Tool Payload</h2>
           <pre>{JSON.stringify(lastToolResult || listingDetails || {}, null, 2)}</pre>
         </article>
+
+        <ToolTrace
+          traceId={agent.traceId}
+          traceEvents={agent.traceEvents}
+          plannerSummary={agent.plannerSummary}
+          plannerOutput={agent.plannerOutput}
+          traceError={agent.traceError}
+          plannerError={agent.plannerError}
+        />
       </div>
     </section>
   );

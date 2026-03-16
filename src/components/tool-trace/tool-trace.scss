@@ -1,0 +1,26 @@
+.tool-trace__events {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.tool-trace__event {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.tool-trace__event-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--Neutral-70);
+}
+
+.tool-trace__error {
+  margin: 0;
+  color: #ffb3b3;
+}

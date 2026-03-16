@@ -34,6 +34,15 @@ function createToolAdapter({
         })
       ),
     },
+    parseInput(rawArgs) {
+      return inputSchema.parse(rawArgs || {});
+    },
+    validateOutput(result) {
+      return outputSchema.parse(result);
+    },
+    async executeValidated(args, context) {
+      return execute(args, context);
+    },
     async run(rawArgs, context) {
       const args = inputSchema.parse(rawArgs || {});
       const result = await execute(args, context);

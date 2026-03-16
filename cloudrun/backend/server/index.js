@@ -65,8 +65,12 @@ const {
 const {
   createGeminiToolRuntime,
 } = require("./gemini-tools/runtime");
+const { createToolAuditLogger } = require("./lib/tool-audit-log");
 const { createSignedState, verifySignedState } = require("./lib/crypto");
 const { AppError } = require("./lib/app-error");
+const { createAgentStateMachine } = require("./agent/state-machine");
+const { createAgentContextBuilder } = require("./agent/context-builder");
+const { createAgentPlanner } = require("./agent/planner");
 const {
   emptyListingDraft,
   listingDraftSchema,
@@ -77,6 +81,7 @@ const { createOnboardingStore } = require("./lib/onboarding-store");
 const { createListingDraftStore } = require("./lib/listing-draft-store");
 const { createMediaRouter } = require("./routes/media");
 const { createGeminiToolsRouter } = require("./routes/gemini-tools");
+const { createAgentRouter } = require("./routes/agent");
 const { createOnboardingRouter } = require("./routes/onboarding");
 const { createToolsRouter } = require("./routes/tools");
 const { createSessionManager } = require("./lib/session");
@@ -105,6 +110,7 @@ const geminiServerClient = new GoogleGenAI({
 });
 const mediaStorage = createMediaStorage(config);
 const mediaAssetStore = createMediaAssetStore(config);
+const toolAuditLogger = createToolAuditLogger(config);
 const tokenVault = createTokenVault(config);
 const onboardingStore = createOnboardingStore(config);
 const listingDraftStore = createListingDraftStore(config);
@@ -233,6 +239,21 @@ const geminiToolRegistry = createGeminiToolRegistry({
 const geminiToolRuntime = createGeminiToolRuntime({
   registry: geminiToolRegistry,
   sessionSecret: config.session.secret,
+  toolAuditLogger,
+});
+const agentStateMachine = createAgentStateMachine();
+const agentContextBuilder = createAgentContextBuilder({
+  listingDraftStore,
+  mediaAssetStore,
+  onboardingService,
+  requiredItemSpecificsService,
+  toolAuditLogger,
+});
+const agentPlanner = createAgentPlanner({
+  config,
+  aiClient: geminiServerClient,
+  stateMachine: agentStateMachine,
+  toolAuditLogger,
 });
 
 app.use(express.json());
@@ -414,6 +435,18 @@ app.use(
   createGeminiToolsRouter({
     geminiToolRuntime,
     sellerContextService,
+    requireConnectedSession,
+  })
+);
+
+app.use(
+  "/api/agent",
+  createAgentRouter({
+    agentContextBuilder,
+    agentPlanner,
+    agentStateMachine,
+    sellerContextService,
+    toolAuditLogger,
     requireConnectedSession,
   })
 );

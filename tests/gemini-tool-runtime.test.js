@@ -8,6 +8,37 @@ const {
   createGeminiToolRuntime,
 } = require("../server/gemini-tools/runtime");
 
+function createRecordingAuditLogger() {
+  const records = [];
+  return {
+    records,
+    createTraceId() {
+      return `trace-${records.length + 1}`;
+    },
+    normalizeError(error) {
+      if (!error) {
+        return null;
+      }
+      return {
+        code: error.code || "INTERNAL_ERROR",
+        message: error.message || String(error),
+        details: error.details,
+      };
+    },
+    async record(input) {
+      const record = {
+        ...input,
+        error: this.normalizeError(input.error),
+      };
+      records.push(record);
+      return record;
+    },
+    async listBySeller() {
+      return records;
+    },
+  };
+}
+
 function createDraft(overrides = {}) {
   return {
     itemType: "laptop",
@@ -343,8 +374,9 @@ test("Gemini runtime executes read-only tools with validated output", async () =
     }
   );
 
-  assert.equal(result.draftId, "draft-1");
-  assert.equal(result.draft.title, createDraft().title);
+  assert.equal(typeof result.traceId, "string");
+  assert.equal(result.result.draftId, "draft-1");
+  assert.equal(result.result.draft.title, createDraft().title);
 });
 
 test("Gemini runtime blocks destructive tools without confirmation and succeeds with a valid token", async () => {
@@ -401,6 +433,45 @@ test("Gemini runtime blocks destructive tools without confirmation and succeeds 
     }
   );
 
-  assert.equal(confirmed.published, true);
-  assert.equal(confirmed.offerId, "offer-1");
+  assert.equal(typeof confirmed.traceId, "string");
+  assert.equal(confirmed.result.published, true);
+  assert.equal(confirmed.result.offerId, "offer-1");
+});
+
+test("Gemini runtime logs confirmation token rejection events for invalid tokens", async () => {
+  const registry = createGeminiToolRegistry(createRegistryServices());
+  const auditLogger = createRecordingAuditLogger();
+  const runtime = createGeminiToolRuntime({
+    registry,
+    sessionSecret: "secret-123",
+    toolAuditLogger: auditLogger,
+  });
+
+  await assert.rejects(
+    () =>
+      runtime.execute(
+        {
+          toolName: "publish_listing",
+          args: { draftId: "draft-1", confirmed: true },
+          confirmationToken: "not-a-valid-token",
+        },
+        {
+          sessionId: "session-1",
+          sellerKey: "seller-1",
+        }
+      ),
+    (error) => {
+      assert.equal(error.code, "CONFIRMATION_TOKEN_INVALID");
+      return true;
+    }
+  );
+
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_confirmation_rejected" &&
+        record.toolName === "publish_listing" &&
+        record.error?.code === "CONFIRMATION_TOKEN_INVALID"
+    )
+  );
 });

@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { ZodError } = require("zod");
 const { AppError } = require("../lib/app-error");
 const { createSignedState, verifySignedState } = require("../lib/crypto");
 
@@ -24,7 +25,33 @@ function hashArgs(args) {
     .digest("base64url");
 }
 
-function createGeminiToolRuntime({ registry, sessionSecret }) {
+function createNoopAuditLogger() {
+  return {
+    createTraceId() {
+      return crypto.randomUUID();
+    },
+    async listBySeller() {
+      return [];
+    },
+    normalizeError(error) {
+      if (!error) {
+        return null;
+      }
+      return {
+        code: error.code || "INTERNAL_ERROR",
+        message: error.message || String(error),
+        details: error.details,
+      };
+    },
+    async record() {
+      return null;
+    },
+  };
+}
+
+function createGeminiToolRuntime({ registry, sessionSecret, toolAuditLogger }) {
+  const auditLogger = toolAuditLogger || createNoopAuditLogger();
+
   function getToolsPayload() {
     return {
       tools: [
@@ -36,11 +63,12 @@ function createGeminiToolRuntime({ registry, sessionSecret }) {
     };
   }
 
-  function createConfirmationToken({ sessionId, toolName, args }) {
+  function createConfirmationToken({ sessionId, toolName, args, traceId }) {
     return createSignedState(sessionSecret, {
       sessionId,
       toolName,
       argsHash: hashArgs(args || {}),
+      traceId,
       issuedAt: Date.now(),
     });
   }
@@ -80,11 +108,31 @@ function createGeminiToolRuntime({ registry, sessionSecret }) {
         message: "The destructive action confirmation token has expired.",
       });
     }
+
+    return payload;
   }
 
-  async function execute({ toolName, args, confirmationToken }, context) {
+  async function execute({ toolName, args, confirmationToken, functionCallId }, context) {
     const adapter = registry.get(toolName);
+    const traceId = auditLogger.createTraceId();
     if (!adapter) {
+      await auditLogger.record({
+        traceId,
+        sessionId: context.sessionId,
+        sellerKey: context.sellerKey,
+        functionCallId: functionCallId || null,
+        toolName,
+        eventType: "tool_failed",
+        status: "failed",
+        source: "backend_runtime",
+        error: {
+          code: "UNKNOWN_GEMINI_TOOL",
+          message: `Unknown Gemini tool '${toolName}'.`,
+        },
+        payload: {
+          rawArgs: args || {},
+        },
+      });
       throw new AppError({
         status: 404,
         code: "UNKNOWN_GEMINI_TOOL",
@@ -92,36 +140,205 @@ function createGeminiToolRuntime({ registry, sessionSecret }) {
       });
     }
 
-    if (adapter.destructive) {
-      if (!confirmationToken) {
-        throw new AppError({
+    let confirmedTraceId = traceId;
+    let confirmationPayload = null;
+
+    await auditLogger.record({
+      traceId,
+      sessionId: context.sessionId,
+      sellerKey: context.sellerKey,
+      functionCallId: functionCallId || null,
+      toolName,
+      eventType: "tool_requested",
+      status: "received",
+      source: "backend_runtime",
+      payload: {
+        rawArgs: args || {},
+      },
+    });
+
+    try {
+      let parsedArgs;
+      try {
+        parsedArgs = adapter.parseInput(args || {});
+      } catch (error) {
+        await auditLogger.record({
+          traceId,
+          sessionId: context.sessionId,
+          sellerKey: context.sellerKey,
+          functionCallId: functionCallId || null,
+          toolName,
+          eventType: "tool_failed",
+          status: "failed",
+          source: "backend_runtime",
+          error:
+            error instanceof ZodError
+              ? {
+                  code: "INVALID_GEMINI_TOOL_INPUT",
+                  message: "Gemini tool input did not match the declared schema.",
+                  details: error.flatten(),
+                }
+              : error,
+          payload: {
+            rawArgs: args || {},
+          },
+        });
+        throw error;
+      }
+
+      await auditLogger.record({
+        traceId,
+        sessionId: context.sessionId,
+        sellerKey: context.sellerKey,
+        functionCallId: functionCallId || null,
+        toolName,
+        eventType: "tool_input_validated",
+        status: "validated",
+        source: "backend_runtime",
+        payload: {
+          rawArgs: args || {},
+          parsedArgs,
+        },
+      });
+
+      if (adapter.destructive) {
+        if (!confirmationToken) {
+          const issuedToken = createConfirmationToken({
+            sessionId: context.sessionId,
+            toolName,
+            args: parsedArgs,
+            traceId,
+          });
+          await auditLogger.record({
+            traceId,
+            sessionId: context.sessionId,
+            sellerKey: context.sellerKey,
+            functionCallId: functionCallId || null,
+            toolName,
+            eventType: "tool_confirmation_required",
+            status: "awaiting_confirmation",
+            source: "backend_runtime",
+            payload: {
+              parsedArgs,
+            },
+          });
+          throw new AppError({
           status: 409,
           code: "CONFIRMATION_REQUIRED",
           message: `Tool '${toolName}' requires explicit UI confirmation.`,
           details: {
             toolName,
-            confirmationToken: createConfirmationToken({
-              sessionId: context.sessionId,
-              toolName,
-              args,
-            }),
+            traceId,
+            confirmationToken: issuedToken,
             confirmationSummary: adapter.summarizeConfirmation(args || {}),
+          },
+        });
+        }
+
+        try {
+          confirmationPayload = verifyConfirmationToken({
+            token: confirmationToken,
+            sessionId: context.sessionId,
+            toolName,
+            args: parsedArgs,
+          });
+          confirmedTraceId = confirmationPayload.traceId || traceId;
+        } catch (error) {
+          await auditLogger.record({
+            traceId,
+            sessionId: context.sessionId,
+            sellerKey: context.sellerKey,
+            functionCallId: functionCallId || null,
+            toolName,
+            eventType: "tool_confirmation_rejected",
+            status: "rejected",
+            source: "backend_runtime",
+            error,
+            payload: {
+              parsedArgs,
+              confirmationTokenPresent: true,
+            },
+          });
+          throw error;
+        }
+
+        await auditLogger.record({
+          traceId: confirmedTraceId,
+          sessionId: context.sessionId,
+          sellerKey: context.sellerKey,
+          functionCallId: functionCallId || null,
+          toolName,
+          eventType: "tool_confirmation_used",
+          status: "confirmed",
+          source: "backend_runtime",
+          payload: {
+            parsedArgs,
           },
         });
       }
 
-      verifyConfirmationToken({
-        token: confirmationToken,
-        sessionId: context.sessionId,
-        toolName,
-        args,
+      const rawResult = await adapter.executeValidated(parsedArgs, {
+        ...context,
+        traceId: confirmedTraceId,
+        functionCallId: functionCallId || null,
       });
-    }
+      const result = adapter.validateOutput(rawResult);
 
-    return adapter.run(args, context);
+      await auditLogger.record({
+        traceId: confirmedTraceId,
+        sessionId: context.sessionId,
+        sellerKey: context.sellerKey,
+        draftId: result?.draftId || parsedArgs?.draftId || null,
+        functionCallId: functionCallId || null,
+        toolName,
+        eventType: "tool_succeeded",
+        status: "succeeded",
+        source: "backend_runtime",
+        payload: {
+          parsedArgs,
+          result,
+        },
+      });
+
+      return {
+        result,
+        traceId: confirmedTraceId,
+      };
+    } catch (error) {
+      if (error instanceof AppError && error.code === "CONFIRMATION_REQUIRED") {
+        throw error;
+      }
+      if (
+        error instanceof AppError &&
+        typeof error.code === "string" &&
+        error.code.startsWith("CONFIRMATION_TOKEN_")
+      ) {
+        throw error;
+      }
+      if (error instanceof ZodError) {
+        throw error;
+      }
+      await auditLogger.record({
+        traceId: confirmedTraceId,
+        sessionId: context.sessionId,
+        sellerKey: context.sellerKey,
+        functionCallId: functionCallId || null,
+        toolName,
+        eventType: "tool_failed",
+        status: "failed",
+        source: "backend_runtime",
+        error,
+        payload: {
+          rawArgs: args || {},
+          confirmationTokenPresent: Boolean(confirmationToken),
+        },
+      });
+      throw error;
+    }
   }
 
   return {
+    auditLogger,
     execute,
     getToolsPayload,
   };

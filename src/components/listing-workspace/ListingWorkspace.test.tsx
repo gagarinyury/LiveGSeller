@@ -8,9 +8,14 @@ jest.mock("@google/genai", () => ({
 }));
 
 const mockUseLiveAPIContext = jest.fn();
+const mockUseAgentOrchestrator = jest.fn();
 
 jest.mock("../../contexts/LiveAPIContext", () => ({
   useLiveAPIContext: () => mockUseLiveAPIContext(),
+}));
+
+jest.mock("../../hooks/use-agent-orchestrator", () => ({
+  useAgentOrchestrator: (...args: any[]) => mockUseAgentOrchestrator(...args),
 }));
 
 type HandlerMap = Record<string, (...args: any[]) => void>;
@@ -46,6 +51,18 @@ beforeEach(() => {
   mockUseLiveAPIContext.mockReturnValue({
     client: mockClient,
     setConfig,
+  });
+  mockUseAgentOrchestrator.mockReturnValue({
+    traceId: null,
+    traceEvents: [],
+    plannerSummary: null,
+    plannerOutput: null,
+    traceError: null,
+    plannerError: null,
+    observeTrace: jest.fn(),
+    recordLiveEvent: jest.fn().mockResolvedValue(undefined),
+    requestPlanNextStep: jest.fn().mockResolvedValue(null),
+    refreshTrace: jest.fn().mockResolvedValue([]),
   });
   global.fetch = jest.fn();
 });

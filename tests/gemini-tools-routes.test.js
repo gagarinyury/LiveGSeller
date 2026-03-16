@@ -397,6 +397,7 @@ test("Gemini tool routes enforce auth and confirmation boundaries", async () => 
     const readPayload = await readResponse.json();
     assert.equal(readResponse.status, 200);
     assert.equal(readPayload.ok, true);
+    assert.equal(typeof readPayload.traceId, "string");
     assert.equal(readPayload.result.total, 1);
 
     const blockedResponse = await fetch(`${baseUrl}/api/gemini/tools/execute`, {
@@ -424,6 +425,7 @@ test("Gemini tool routes enforce auth and confirmation boundaries", async () => 
     const confirmedPayload = await confirmedResponse.json();
     assert.equal(confirmedResponse.status, 200);
     assert.equal(confirmedPayload.ok, true);
+    assert.equal(typeof confirmedPayload.traceId, "string");
     assert.equal(confirmedPayload.result.published, true);
     assert.equal(confirmedPayload.result.offerId, "offer-1");
   });
