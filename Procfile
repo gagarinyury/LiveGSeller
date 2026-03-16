@@ -1,1 +1,1 @@
-web: npx serve -s build -l $PORT
+web: npm run backend:start

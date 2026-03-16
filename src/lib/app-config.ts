@@ -2,7 +2,9 @@ const DEFAULT_GEMINI_MODEL =
   "models/gemini-2.5-flash-native-audio-preview-12-2025";
 const DEFAULT_BACKEND_URL =
   process.env.NODE_ENV === "production"
-    ? "https://live-agent-backend-44dyqtldla-ew.a.run.app"
+    ? typeof window !== "undefined"
+      ? window.location.origin
+      : ""
     : "http://localhost:8080";
 
 export const GEMINI_MODEL =

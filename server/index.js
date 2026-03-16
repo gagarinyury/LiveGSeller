@@ -1,5 +1,7 @@
 require("dotenv-flow").config();
 
+const fs = require("node:fs");
+const path = require("node:path");
 const express = require("express");
 const EbayAuthToken = require("ebay-oauth-nodejs-client");
 const { GoogleGenAI } = require("@google/genai");
@@ -95,6 +97,9 @@ const {
 const config = getConfig();
 const app = express();
 app.set("etag", false);
+const frontendBuildDir = path.resolve(process.cwd(), "build");
+const frontendIndexPath = path.join(frontendBuildDir, "index.html");
+const hasFrontendBuild = fs.existsSync(frontendIndexPath);
 const sessionManager = createSessionManager(config);
 const ebayAuthToken = new EbayAuthToken({
   clientId: config.ebay.clientId,
@@ -276,10 +281,6 @@ app.use((req, res, next) => {
   return next();
 });
 
-app.get("/", (_req, res) => {
-  res.type("html").send(renderHome(config));
-});
-
 app.get("/privacy", (_req, res) => {
   res.type("html").send(renderPrivacy());
 });
@@ -427,6 +428,30 @@ app.post("/api/gemini/session", async (req, res) => {
   }
 });
 
+if (hasFrontendBuild) {
+  app.use(
+    express.static(frontendBuildDir, {
+      etag: false,
+      index: false,
+    })
+  );
+
+  app.get("/", (_req, res) => {
+    res.sendFile(frontendIndexPath);
+  });
+
+  app.get(
+    /^\/(?!api(?:\/|$)|auth(?:\/|$)|media(?:\/|$)|privacy$|terms$).*/,
+    (_req, res) => {
+      res.sendFile(frontendIndexPath);
+    }
+  );
+} else {
+  app.get("/", (_req, res) => {
+    res.type("html").send(renderHome(config));
+  });
+}
+
 app.listen(config.port, () => {
   console.log(
     JSON.stringify(
@@ -437,6 +462,7 @@ app.listen(config.port, () => {
         callbackUrl: config.callbackUrl,
         environment: config.ebay.environment,
         storageDriver: config.storage.driver,
+        hasFrontendBuild,
       },
       null,
       2
