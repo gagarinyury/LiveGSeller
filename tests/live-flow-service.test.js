@@ -196,6 +196,205 @@ test("submit_listing_facts applies planner draftPatch and returns review state",
   assert.equal(result.nextQuestion, null);
 });
 
+test("submit_listing_facts applies structured facts objects before planner follow-up", async () => {
+  const appliedPatches = [];
+  let persistedDraft = createDraft({
+    title: "",
+    categoryId: null,
+    condition: null,
+    price: null,
+    description: "",
+    itemSpecifics: {},
+    status: "draft",
+  });
+
+  const updateService = {
+    async update(args) {
+      appliedPatches.push(args.patch);
+      persistedDraft = {
+        ...persistedDraft,
+        ...args.patch,
+        itemSpecifics: {
+          ...(persistedDraft.itemSpecifics || {}),
+          ...(args.patch.itemSpecifics || {}),
+        },
+      };
+      return {
+        draftId: args.draftId,
+        draft: persistedDraft,
+        status: "draft",
+        changedFields: Object.keys(args.patch),
+        mediaAssetIds: [],
+      };
+    },
+  };
+
+  const service = createLiveFlowService({
+    listingDraftLifecycleService: {
+      async get() {
+        return createRecord({
+          status: persistedDraft.status || "draft",
+          draft: persistedDraft,
+          validation: null,
+        });
+      },
+    },
+    updateListingDraftService: updateService,
+    validateListingDraftService: {
+      async validate() {
+        return {
+          draftId: "draft-1",
+          valid: false,
+          recommendedStatus: "draft",
+          missingFields: ["photos"],
+          missingAspectNames: [],
+          warnings: [],
+          draft: persistedDraft,
+        };
+      },
+    },
+    getUserListingsService: {
+      async list() {
+        return {};
+      },
+    },
+    getListingDetailsService: {
+      async get() {
+        return {};
+      },
+    },
+    publishListingService: {
+      async publish() {
+        return {};
+      },
+    },
+    agentContextBuilder: {
+      async build(input) {
+        return {
+          draftId: input.draftId,
+          draft: persistedDraft,
+          validation: {
+            valid: false,
+            recommendedStatus: "draft",
+            missingFields: ["photos"],
+            missingAspectNames: [],
+            warnings: [],
+          },
+          requiredAspectNames: [],
+          recentPricingResult: null,
+          recentCategoryResult: null,
+        };
+      },
+    },
+    agentPlanner: {
+      async plan(_input, _context, summary) {
+        return {
+          traceId: "trace-structured",
+          output: {
+            draftPatch: {},
+            nextQuestion: "Please add at least one photo.",
+            toolIntent: null,
+            reasonSummary: "Structured facts were applied directly; only photos remain.",
+            doneForNow: false,
+          },
+        };
+      },
+    },
+    agentStateMachine: {
+      summarize(input) {
+        return {
+          draftId: input.draftId,
+          knownFacts: {
+            title: input.draft.title || null,
+            categoryId: input.draft.categoryId || null,
+            condition: input.draft.condition || null,
+            price: typeof input.draft.price === "number" ? input.draft.price : null,
+            description: input.draft.description || null,
+            itemSpecificKeys: Object.keys(input.draft.itemSpecifics || {}),
+            photoCount: Array.isArray(input.draft.photos) ? input.draft.photos.length : 0,
+          },
+          validation: input.validation,
+          requiredAspectNames: [],
+          allowedConditionValues: [
+            "used_excellent",
+            "used_very_good",
+            "used_good",
+            "used_fair",
+            "for_parts",
+            "open_box",
+            "new",
+          ],
+          allowedNextTools: [],
+          sellerReadiness: {
+            connected: true,
+            completed: true,
+          },
+        };
+      },
+      buildDeterministicPlan() {
+        return {
+          draftPatch: {},
+          nextQuestion: "fallback",
+          toolIntent: null,
+          reasonSummary: "fallback",
+          doneForNow: false,
+        };
+      },
+    },
+    internalActionRegistry: {
+      get(toolName) {
+        if (toolName !== "update_listing_draft") {
+          return null;
+        }
+        return {
+          async run(args, context) {
+            return updateService.update(args, context);
+          },
+        };
+      },
+    },
+  });
+
+  const result = await service.submitListingFacts(
+    {
+      draftId: "draft-1",
+      facts: {
+        categoryId: "9355",
+        condition: "USED_EXCELLENT",
+        description: "Excellent condition, 256 GB, Space Black.",
+        price: {
+          value: 999,
+          currency: "USD",
+        },
+        itemSpecifics: {
+          Brand: "Apple",
+          Storage: "256GB",
+        },
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(appliedPatches.length >= 1, true);
+  assert.deepEqual(appliedPatches[0], {
+    categoryId: "9355",
+    condition: "used_excellent",
+    description: "Excellent condition, 256 GB, Space Black.",
+    price: 999,
+    itemSpecifics: {
+      Brand: "Apple",
+      Storage: "256GB",
+    },
+  });
+  assert.equal(result.draft.categoryId, "9355");
+  assert.equal(result.draft.condition, "used_excellent");
+  assert.equal(result.draft.price, 999);
+  assert.equal(result.nextQuestion, "Please add at least one photo.");
+});
+
 test("request_publish_review returns a missing-field question when the draft is not ready", async () => {
   const service = createLiveFlowService({
     listingDraftLifecycleService: {

@@ -115,6 +115,87 @@ function pickPriceHint(result) {
   return null;
 }
 
+function mapStructuredCondition(condition, allowedValues = []) {
+  const normalized = sanitizeText(condition);
+  if (!normalized) {
+    return null;
+  }
+  if (allowedValues.includes(normalized)) {
+    return normalized;
+  }
+
+  const upper = normalized.toUpperCase();
+  const mapped =
+    {
+      USED_EXCELLENT: "used_excellent",
+      USED_VERY_GOOD: "used_very_good",
+      USED_GOOD: "used_good",
+      USED_FAIR: "used_fair",
+      FOR_PARTS: "for_parts",
+      OPEN_BOX: "open_box",
+      NEW: "new",
+      VERY_GOOD: "used_very_good",
+      EXCELLENT: "used_excellent",
+      GOOD: "used_good",
+      FAIR: "used_fair",
+    }[upper] || null;
+
+  if (mapped && allowedValues.includes(mapped)) {
+    return mapped;
+  }
+  return null;
+}
+
+function pickStructuredPrice(price) {
+  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
+    return price;
+  }
+  if (price && typeof price === "object") {
+    const numeric = price.value;
+    if (typeof numeric === "number" && Number.isFinite(numeric) && numeric >= 0) {
+      return numeric;
+    }
+  }
+  return null;
+}
+
+function buildDraftPatchFromStructuredFacts(facts, allowedConditionValues = []) {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) {
+    return {};
+  }
+
+  const patch = {};
+  const title = sanitizeText(facts.title);
+  const description = sanitizeText(facts.description);
+  const categoryId = sanitizeText(facts.categoryId);
+  const condition = mapStructuredCondition(
+    facts.condition,
+    allowedConditionValues
+  );
+  const price = pickStructuredPrice(facts.price);
+
+  if (title) {
+    patch.title = title;
+  }
+  if (description) {
+    patch.description = description;
+  }
+  if (categoryId) {
+    patch.categoryId = categoryId;
+  }
+  if (condition) {
+    patch.condition = condition;
+  }
+  if (price !== null) {
+    patch.price = price;
+  }
+  if (facts.itemSpecifics && typeof facts.itemSpecifics === "object") {
+    patch.itemSpecifics = { ...facts.itemSpecifics };
+  }
+
+  return patch;
+}
+
 function createLiveFlowService({
   listingDraftLifecycleService,
   updateListingDraftService,
@@ -320,6 +401,35 @@ function createLiveFlowService({
   }
 
   async function submitListingFacts(args, context) {
+    const initialAgentContext = await agentContextBuilder.build(
+      {
+        draftId: args.draftId,
+      },
+      context
+    );
+    const initialSummary = agentStateMachine.summarize(initialAgentContext);
+    const structuredPatch = buildDraftPatchFromStructuredFacts(
+      args.facts,
+      initialSummary.allowedConditionValues || []
+    );
+
+    const recentInternalActions = [];
+    let recentToolName = null;
+    let recentToolResult = null;
+
+    if (Object.keys(structuredPatch).length > 0) {
+      recentToolResult = await executeInternalAction(
+        "update_listing_draft",
+        {
+          draftId: args.draftId,
+          patch: structuredPatch,
+        },
+        context,
+        recentInternalActions
+      );
+      recentToolName = "update_listing_draft";
+    }
+
     const hints = {};
     if (sanitizeText(args.observedTitle)) {
       hints.title = sanitizeText(args.observedTitle);
@@ -335,6 +445,8 @@ function createLiveFlowService({
     return planAndApply({
       draftId: args.draftId,
       latestUserMessage: factsText,
+      recentToolName,
+      recentToolResult,
       context,
     });
   }

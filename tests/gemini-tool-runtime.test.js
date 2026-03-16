@@ -338,11 +338,13 @@ test("Gemini runtime normalizes fallback intentText aliases for start_or_continu
 
 test("Gemini runtime normalizes facts aliases for submit_listing_facts", async () => {
   let receivedFacts = null;
+  let receivedStructuredFacts = null;
   const registry = createPublicLiveRegistry({
     liveFlowService: {
       ...createRegistryServices().liveFlowService,
       async submitListingFacts(args) {
         receivedFacts = args.factsText;
+        receivedStructuredFacts = args.facts;
         return createFlowResult();
       },
     },
@@ -376,6 +378,46 @@ test("Gemini runtime normalizes facts aliases for submit_listing_facts", async (
         record.toolName === "submit_listing_facts" &&
         record.payload?.normalizedArgs?.factsText ===
           "iPhone 15 Pro. 256GB. excellent condition"
+    )
+  );
+
+  await runtime.execute(
+    {
+      toolName: "submit_listing_facts",
+      args: {
+        draftId: "draft-1",
+        facts: {
+          categoryId: "9355",
+          condition: "used_excellent",
+          description: "Excellent condition",
+          price: {
+            value: 999,
+            currency: "USD",
+          },
+          itemSpecifics: {
+            Brand: "Apple",
+            Storage: "256GB",
+          },
+        },
+      },
+    },
+    {
+      sessionId: "session-1",
+      sellerKey: "seller-1",
+    }
+  );
+
+  assert.equal(receivedStructuredFacts.categoryId, "9355");
+  assert.match(receivedFacts, /category 9355/i);
+  assert.match(receivedFacts, /condition used_excellent/i);
+  assert.match(receivedFacts, /price 999 USD/i);
+  assert.ok(
+    auditLogger.records.some(
+      (record) =>
+        record.eventType === "tool_input_validated" &&
+        record.toolName === "submit_listing_facts" &&
+        record.payload?.normalizedArgs?.facts?.categoryId === "9355" &&
+        /price 999 USD/i.test(record.payload?.normalizedArgs?.factsText || "")
     )
   );
 });
