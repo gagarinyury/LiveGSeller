@@ -139,8 +139,30 @@ function renderAuthResult({ title, message, details, ok }) {
   );
 }
 
+function renderAuthRedirect({ title, message, redirectTo }) {
+  const safeRedirectTo = JSON.stringify(String(redirectTo || "/"));
+
+  return layout(
+    title,
+    `
+      <section class="panel">
+        <h1>${title}</h1>
+        <p class="ok">${message}</p>
+        <p>You should be returned to the app automatically. If nothing happens, use the button below.</p>
+        <p><a href=${safeRedirectTo} style="display:inline-block;padding:12px 16px;border:1px solid var(--border);border-radius:14px;text-decoration:none;">Return to app</a></p>
+      </section>
+      <script>
+        window.setTimeout(function () {
+          window.location.replace(${safeRedirectTo});
+        }, 120);
+      </script>
+    `
+  );
+}
+
 module.exports = {
   renderAuthResult,
+  renderAuthRedirect,
   renderHome,
   renderPrivacy,
   renderTerms,

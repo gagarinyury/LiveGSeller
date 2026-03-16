@@ -84,6 +84,7 @@ const { createTokenVault } = require("./lib/token-vault");
 const { createOnboardingService } = require("./onboarding/service");
 const {
   renderAuthResult,
+  renderAuthRedirect,
   renderHome,
   renderPrivacy,
   renderTerms,
@@ -577,7 +578,17 @@ async function handleEbayCallback(req, res) {
       obtainedAt: new Date().toISOString(),
     }, sessionManager.buildSessionTimestamps(false));
 
-    res.redirect(state.returnTo);
+    res
+      .status(200)
+      .type("html")
+      .send(
+        renderAuthRedirect({
+          title: "eBay connected",
+          message:
+            "Authorization finished. Finalizing your session and returning to the app.",
+          redirectTo: state.returnTo,
+        })
+      );
   } catch (error) {
     res
       .status(500)
