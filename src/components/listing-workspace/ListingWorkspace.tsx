@@ -139,6 +139,10 @@ function buildFunctionResponse(
   };
 }
 
+function createCacheBust() {
+  return `${Date.now()}`;
+}
+
 type ListingWorkspaceProps = {
   capturedAssets?: UploadedMediaAsset[];
 };
@@ -456,9 +460,13 @@ function ListingWorkspaceComponent({
 
     async function loadToolDeclarations() {
       try {
-        const response = await fetch(`${BACKEND_URL}/api/gemini/tools`, {
-          credentials: "include",
-        });
+        const response = await fetch(
+          `${BACKEND_URL}/api/gemini/tools?bootstrap=${createCacheBust()}`,
+          {
+            credentials: "include",
+            cache: "no-store",
+          }
+        );
         const payload = (await response.json()) as GeminiToolsPayload;
         if (!response.ok || !Array.isArray(payload.tools)) {
           throw new Error(

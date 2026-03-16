@@ -91,6 +91,7 @@ const {
 
 const config = getConfig();
 const app = express();
+app.set("etag", false);
 const sessionManager = createSessionManager(config);
 const ebayAuthToken = new EbayAuthToken({
   clientId: config.ebay.clientId,

@@ -100,6 +100,8 @@ function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
 
+  const bootstrapNonceRef = useRef<string>(`${Date.now()}`);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -129,11 +131,15 @@ function App() {
     async function bootstrap() {
       try {
         setAuthError(null);
+        const bootstrapNonce = bootstrapNonceRef.current;
 
-        const statusResponse = await fetch(`${BACKEND_URL}/api/oauth/ebay/status`, {
-          credentials: "include",
-          cache: "no-store",
-        });
+        const statusResponse = await fetch(
+          `${BACKEND_URL}/api/oauth/ebay/status?bootstrap=${bootstrapNonce}`,
+          {
+            credentials: "include",
+            cache: "no-store",
+          }
+        );
         const statusPayload = (await statusResponse.json()) as AuthStatusResponse;
 
         if (!statusResponse.ok) {
@@ -158,7 +164,7 @@ function App() {
         }
 
         const onboardingStatusResponse = await fetch(
-          `${BACKEND_URL}/api/onboarding/status`,
+          `${BACKEND_URL}/api/onboarding/status?bootstrap=${bootstrapNonce}`,
           {
             credentials: "include",
             cache: "no-store",
@@ -197,7 +203,7 @@ function App() {
 
         if (!onboardingComplete) {
           const onboardingDefaultsResponse = await fetch(
-            `${BACKEND_URL}/api/onboarding/defaults`,
+            `${BACKEND_URL}/api/onboarding/defaults?bootstrap=${bootstrapNonce}`,
             {
               credentials: "include",
               cache: "no-store",
